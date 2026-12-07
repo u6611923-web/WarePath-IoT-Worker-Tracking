@@ -1,0 +1,12 @@
+#pragma once
+
+// Select Worker, BeaconA, or BeaconB, then upload to the corresponding board.
+constexpr Role deviceRole = Role::Worker;
+
+// Fill these in on the worker board only. Use the broker computer's LAN address.
+constexpr char wifiSsid[] = "";
+constexpr char wifiPassword[] = "";
+constexpr char mqttHost[] = "";
+constexpr uint16_t mqttPort = 1883;
+constexpr char mqttUsername[] = "";
+constexpr char mqttPassword[] = "";
