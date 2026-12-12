@@ -1,0 +1,33 @@
+# WarePath infrastructure: database + MQTT broker.
+# Start:  docker compose up -d      Stop:  docker compose down
+# Reset the database completely:  docker compose down -v
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: warepath-postgres
+    environment:
+      POSTGRES_USER: warepath
+      POSTGRES_PASSWORD: warepath
+      POSTGRES_DB: warepath
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Files in this folder run once, the first time the database is created.
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warepath -d warepath"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: warepath-mosquitto
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+volumes:
+  pgdata:
