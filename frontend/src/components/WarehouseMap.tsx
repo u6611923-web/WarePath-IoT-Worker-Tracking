@@ -39,7 +39,9 @@ export default function WarehouseMap({
         <span className="live-badge">
           {workerMode === "simulation"
             ? "Simulation"
-            : worker ? "Physical" : "Waiting for worker location"}
+            : worker
+            ? workerMode === "physical" ? "Physical" : "Live"
+            : "Waiting for worker location"}
         </span>
       </div>
 

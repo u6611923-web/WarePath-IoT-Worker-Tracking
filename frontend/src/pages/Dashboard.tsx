@@ -14,8 +14,9 @@ import {
 import Sidebar from "../components/Sidebar";
 import WarehouseMap from "../components/WarehouseMap";
 import ItemList from "../components/ItemList";
+import LiveEvents from "../components/LiveEvents";
 
-import { api, subscribeToWorkerLocation } from "../services/api";
+import { api, subscribeToLive } from "../services/api";
 
 import type {
   WarehouseStats,
@@ -27,6 +28,7 @@ import type {
   WarehouseItem,
   Point,
   Shelf,
+  LiveEvent,
 } from "../types";
 
 function samePosition(first: Point | null, second: Point | null) {
@@ -47,6 +49,8 @@ export default function Dashboard() {
     useState<Point | null>(null);
   const [workerMode, setWorkerMode] = useState<WorkerMode>("simulation");
 
+  const [events, setEvents] = useState<LiveEvent[]>([]);
+
   const [route, setRoute] =
     useState<RouteResult | null>(null);
 
@@ -65,6 +69,7 @@ export default function Dashboard() {
   const [error, setError] = useState("");
 
   const actionLock = useRef(false);
+  const selectedRef = useRef<WarehouseItem | null>(null);
   const locationUpdates = useRef(0);
   const physicalLocation = useRef<{ position: Point | null; revision: number }>({
     position: null,
@@ -125,21 +130,56 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    if (workerMode !== "physical") return;
+    selectedRef.current = selectedItem;
+  }, [selectedItem]);
 
-    return subscribeToWorkerLocation((worker) => {
-      locationUpdates.current += 1;
-      if (samePosition(physicalLocation.current.position, worker.position)) {
-        return;
-      }
+  // Live modes (simulator / ESP32): the backend pushes updates, no refresh needed.
+  useEffect(() => {
+    if (workerMode === "simulation") return;
 
-      physicalLocation.current = {
-        position: worker.position,
-        revision: physicalLocation.current.revision + 1,
-      };
-      setWorkerPosition(worker.position);
-      setSelectedItem(null);
-      setRoute(null);
+    api.getEvents(15).then(setEvents).catch(() => undefined);
+
+    return subscribeToLive({
+      onWorker: (worker) => {
+        locationUpdates.current += 1;
+        if (samePosition(physicalLocation.current.position, worker.position)) {
+          return;
+        }
+
+        physicalLocation.current = {
+          position: worker.position,
+          revision: physicalLocation.current.revision + 1,
+        };
+        setWorkerPosition(worker.position);
+
+        // Live re-routing: the worker moved, so recalculate the selected route.
+        const selected = selectedRef.current;
+        if (!selected) return;
+        api.getRoute(selected.id)
+          .then((result) => {
+            if (
+              selectedRef.current?.id === selected.id
+              && samePosition(result.start, physicalLocation.current.position)
+            ) {
+              setRoute(result);
+            }
+          })
+          .catch(() => {
+            if (selectedRef.current?.id === selected.id) {
+              setSelectedItem(null);
+              setRoute(null);
+            }
+          });
+      },
+      onInventory: ({ inventory: latest, stats: latestStats }) => {
+        setInventory(latest);
+        setStats(latestStats);
+      },
+      onEvent: (event) => {
+        setEvents((previous) =>
+          [event, ...previous.filter((e) => e.id !== event.id)].slice(0, 15)
+        );
+      },
     });
   }, [workerMode]);
 
@@ -153,7 +193,7 @@ export default function Dashboard() {
     actionLock.current = true;
     const locationRevision = physicalLocation.current.revision;
     const routeWasInvalidated = () =>
-      workerMode === "physical" && physicalLocation.current.revision !== locationRevision;
+      workerMode !== "simulation" && physicalLocation.current.revision !== locationRevision;
 
     try {
       setBusy(true);
@@ -165,7 +205,7 @@ export default function Dashboard() {
       const result = await api.getRoute(item.id);
       if (routeWasInvalidated()) return;
       if (
-        workerMode === "physical"
+        workerMode !== "simulation"
         && !samePosition(result.start, physicalLocation.current.position)
       ) {
         setSelectedItem(null);
@@ -462,10 +502,12 @@ export default function Dashboard() {
                   onClick={resetWorker}
                 >
                   <RotateCcw size={18} />
-                  {workerMode === "physical" ? "Clear Route" : "Reset Worker"}
+                  {workerMode !== "simulation" ? "Clear Route" : "Reset Worker"}
                 </button>
               </div>
             </div>
+
+            {workerMode !== "simulation" && <LiveEvents events={events} />}
           </>
         )}
       </main>

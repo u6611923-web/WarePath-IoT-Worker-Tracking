@@ -8,13 +8,24 @@ import {
 
 import { dijkstra } from "../algorithms/dijkstra";
 import { workerMode } from "../config";
-import type { Point } from "../types";
+import type { Point, WarehouseItem } from "../types";
 
 const inventory = items.map((item) => ({ ...item }));
 
 let workerPosition: Point | null =
   workerMode === "simulation" ? { ...startPosition } : null;
 let pickedCount = 0;
+
+export function statusFor(quantity: number): WarehouseItem["status"] {
+  return quantity === 0 ? "missing" : quantity <= 5 ? "low-stock" : "available";
+}
+
+// The grid cell a worker must stand on to reach a shelf (A = left side, B = right side).
+export function accessCell(shelfId: string): Point | null {
+  const shelf = shelves.find((s) => s.id === shelfId);
+  if (!shelf) return null;
+  return { x: shelf.id.startsWith("A") ? shelf.x + 1 : shelf.x - 1, y: shelf.y };
+}
 
 export function getInventory() {
   return inventory;
@@ -42,19 +53,76 @@ export function getWorker() {
   };
 }
 
-export function updatePhysicalPosition({ x, y }: Point): boolean {
-  if (
-    workerMode !== "physical"
-    || !Number.isInteger(x) || !Number.isInteger(y)
-    || x < 0 || y < 0 || x >= gridWidth || y >= gridHeight
-    || shelves.some((shelf) => shelf.x === x && shelf.y === y)
-    || (workerPosition?.x === x && workerPosition.y === y)
-  ) {
-    return false;
+export function isValidCell({ x, y }: Point): boolean {
+  return (
+    Number.isInteger(x) && Number.isInteger(y)
+    && x >= 0 && y >= 0 && x < gridWidth && y < gridHeight
+    && !shelves.some((shelf) => shelf.x === x && shelf.y === y)
+  );
+}
+
+// Used in simulator / physical mode, where the position comes from MQTT.
+//   "moved"   -> new valid position stored
+//   "same"    -> valid, but the worker has not moved (e.g. a heartbeat)
+//   "invalid" -> outside the grid, on a shelf, or not whole numbers
+export function updateWorkerLocation(point: Point): "moved" | "same" | "invalid" {
+  if (workerMode === "simulation" || !isValidCell(point)) return "invalid";
+  if (workerPosition?.x === point.x && workerPosition.y === point.y) return "same";
+  workerPosition = { x: point.x, y: point.y };
+  return "moved";
+}
+
+// Replace stock levels with what the database holds (called once at startup).
+export function setInventory(rows: WarehouseItem[]) {
+  for (const row of rows) {
+    const item = getItem(row.id);
+    if (item) Object.assign(item, row);
+  }
+}
+
+// Restore the original demo data (stock levels and shelves).
+export function resetInventory() {
+  for (const seed of items) {
+    const item = getItem(seed.id);
+    if (item) Object.assign(item, seed);
+  }
+  pickedCount = 0;
+}
+
+type PickResult =
+  | { ok: true; item: WarehouseItem; fromShelf: string }
+  | { ok: false; reason: string };
+
+// A pick reported over MQTT. The worker must really be standing at the shelf.
+export function applyPick(itemId: string): PickResult {
+  const item = getItem(itemId);
+  if (!item) return { ok: false, reason: `unknown item ${itemId}` };
+  if (item.quantity === 0) return { ok: false, reason: `item ${itemId} is out of stock` };
+
+  const cell = accessCell(item.shelf);
+  if (!workerPosition || !cell || workerPosition.x !== cell.x || workerPosition.y !== cell.y) {
+    return { ok: false, reason: `worker is not at shelf ${item.shelf}` };
   }
 
-  workerPosition = { x, y };
-  return true;
+  item.quantity -= 1;
+  item.status = statusFor(item.quantity);
+  pickedCount += 1;
+  return { ok: true, item, fromShelf: item.shelf };
+}
+
+type MoveResult =
+  | { ok: true; item: WarehouseItem; fromShelf: string }
+  | { ok: false; reason: string };
+
+export function applyItemMove(itemId: string, toShelf: string): MoveResult {
+  const item = getItem(itemId);
+  if (!item) return { ok: false, reason: `unknown item ${itemId}` };
+  if (!shelves.some((shelf) => shelf.id === toShelf)) {
+    return { ok: false, reason: `unknown shelf ${toShelf}` };
+  }
+  const fromShelf = item.shelf;
+  item.shelf = toShelf;
+  return { ok: true, item, fromShelf };
 }
 
 export function getStats() {
@@ -81,18 +149,9 @@ export function calculateRoute(itemId: string) {
     return null;
   }
 
-  const shelf = shelves.find(
-    (s) => s.id === item.shelf
-  );
+  const destination = accessCell(item.shelf);
 
-  if (!shelf) return null;
-
-  const destination = {
-    x: shelf.id.startsWith("A")
-      ? shelf.x + 1
-      : shelf.x - 1,
-    y: shelf.y,
-  };
+  if (!destination) return null;
 
   const blocked = shelves.map((s) => ({
     x: s.x,
@@ -130,12 +189,7 @@ export function collectItem(itemId: string) {
 
   item.quantity -= 1;
 
-  item.status =
-    item.quantity === 0
-      ? "missing"
-      : item.quantity <= 5
-      ? "low-stock"
-      : "available";
+  item.status = statusFor(item.quantity);
 
   if (workerMode === "simulation") {
     workerPosition = { ...route.destination };

@@ -50,7 +50,11 @@ export default function Sidebar({ workerMode }: { workerMode: WorkerMode }) {
       <div className="sidebar-footer">
         <div className="connection-status">
           <span className="status-dot" />
-          {workerMode === "physical" ? "Physical Mode" : "Simulation Mode"}
+          {workerMode === "physical"
+            ? "Physical Mode"
+            : workerMode === "simulator"
+            ? "Live Simulator"
+            : "Simulation Mode"}
         </div>
         <p>WarePath v0.1.0</p>
         <p>Senior Project Prototype</p>

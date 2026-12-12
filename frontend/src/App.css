@@ -644,3 +644,46 @@ p {
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* ---- Live events panel ---- */
+.live-events {
+  margin-top: 24px;
+  padding: 20px;
+  border-radius: 14px;
+  background: white;
+  border: 1px solid #e2e8f0;
+}
+
+.live-events ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.live-events li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 13px;
+}
+
+.live-events-text {
+  flex: 1;
+}
+
+.live-events-meta {
+  color: #64748b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.live-events-empty {
+  margin: 12px 0 0;
+  color: #64748b;
+  font-size: 14px;
+}

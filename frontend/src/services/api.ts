@@ -3,6 +3,7 @@ import type {
   WarehouseItem,
   Point,
   Shelf,
+  LiveEvent,
 } from "../types";
 
 const API_URL =
@@ -16,7 +17,8 @@ export interface WarehouseStats {
   pickedCount: number;
 }
 
-export type WorkerMode = "simulation" | "physical";
+// simulation = built-in demo; simulator = Python simulator over MQTT; physical = ESP32 over MQTT
+export type WorkerMode = "simulation" | "simulator" | "physical";
 
 export interface Worker {
   id: string;
@@ -47,14 +49,25 @@ export interface ResetResult {
   workerPosition: Point | null;
 }
 
-export function subscribeToWorkerLocation(onLocation: (worker: Worker) => void) {
+export interface LiveHandlers {
+  onWorker: (worker: Worker) => void;
+  onInventory: (update: { inventory: WarehouseItem[]; stats: WarehouseStats }) => void;
+  onEvent: (event: LiveEvent) => void;
+}
+
+// Live updates pushed by the backend over Socket.IO (no page refresh needed).
+export function subscribeToLive({ onWorker, onInventory, onEvent }: LiveHandlers) {
   const server = new URL(API_URL, window.location.href).origin;
   const socket = io(server, { autoConnect: false });
-  socket.on("worker:location", onLocation);
+  socket.on("worker:location", onWorker);
+  socket.on("inventory:update", onInventory);
+  socket.on("event:new", onEvent);
   socket.connect();
 
   return () => {
-    socket.off("worker:location", onLocation);
+    socket.off("worker:location", onWorker);
+    socket.off("inventory:update", onInventory);
+    socket.off("event:new", onEvent);
     socket.disconnect();
   };
 }
@@ -116,6 +129,10 @@ export const api = {
     return request<ResetResult>("/workers/reset", {
       method: "POST",
     });
+  },
+
+  getEvents(limit = 15) {
+    return request<LiveEvent[]>(`/events?limit=${limit}`);
   },
 
   checkHealth() {

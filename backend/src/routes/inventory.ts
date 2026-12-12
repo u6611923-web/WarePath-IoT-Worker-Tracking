@@ -4,8 +4,12 @@ import {
   getInventory,
   getItem,
   getStats,
+  getWorkerPosition,
   collectItem,
+  resetInventory,
 } from "../services/warehouseService";
+import { itemHistory, logSystem, recordPick, saveInventory } from "../services/persistence";
+import { emitEvent, emitInventory } from "../services/realtime";
 
 const router = Router();
 
@@ -15,6 +19,15 @@ router.get("/", (_req, res) => {
 
 router.get("/stats", (_req, res) => {
   res.json(getStats());
+});
+
+// Put stock levels and shelves back to the original demo data.
+router.post("/reset-demo", async (_req, res) => {
+  resetInventory();
+  await saveInventory(getInventory());
+  await logSystem("info", "api", "Demo inventory reset");
+  emitInventory();
+  res.json({ message: "Demo inventory reset", stats: getStats() });
 });
 
 router.get("/:id", (req, res) => {
@@ -30,15 +43,31 @@ router.get("/:id", (req, res) => {
   res.json(item);
 });
 
-router.post("/:id/collect", (req, res) => {
+// Every movement of this item, newest first.
+router.get("/:id/history", async (req, res) => {
+  if (!getItem(req.params.id)) {
+    res.status(404).json({ error: "Item not found" });
+    return;
+  }
+  const limit = Math.min(Number(req.query.limit) || 50, 200);
+  res.json(await itemHistory(req.params.id, limit));
+});
+
+router.post("/:id/collect", async (req, res) => {
+  const fromShelf = getItem(req.params.id)?.shelf;
   const result = collectItem(req.params.id);
 
-  if (!result) {
+  if (!result || !fromShelf) {
     res.status(400).json({
       error: "Unable to collect item",
     });
     return;
   }
+
+  // Manual pick from the dashboard: store it like any other pick.
+  const event = await recordPick(result.item, fromShelf, "W001", getWorkerPosition(), "api");
+  emitInventory();
+  emitEvent(event);
 
   res.json(result);
 });

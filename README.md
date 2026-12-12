@@ -1,20 +1,65 @@
 # WarePath
 
-From the project root, run these in separate PowerShell terminals. Open [the dashboard](http://localhost:5173).
+Smart warehouse tracking and route optimization. Events flow like this:
 
-```powershell
+```
+Python simulator (or ESP32) --MQTT--> Mosquitto --> backend --> PostgreSQL
+                                                       |
+                                                  Socket.IO --> React dashboard
+```
+
+## Run it (macOS / Linux)
+
+Open four terminals in the project root.
+
+```bash
+# 1. Database + MQTT broker (Docker Desktop must be running)
+docker compose up -d
+
+# 2. Backend  (WAREPATH_MODE=simulator means: events come from MQTT)
 cd backend
-npm.cmd ci
-npm.cmd run dev
-```
+npm ci
+WAREPATH_MODE=simulator npm run dev
 
-```powershell
+# 3. Frontend
 cd frontend
-npm.cmd ci
-npm.cmd run dev
+npm ci
+npm run dev            # open http://localhost:5173
+
+# 4. Simulator (first time: pip install -r simulator/requirements.txt)
+python3 simulator/main.py
 ```
 
-Simulation is the default and needs neither a broker nor a separate simulator.
+Windows PowerShell: use `npm.cmd` and set the mode with `$env:WAREPATH_MODE = 'simulator'`.
+
+Simulator options: `--speed 0.5` (seconds per step), `--picks 5` (stop after 5 picks),
+`--bad-data` (also send invalid messages on purpose), `--seed 1` (repeatable run).
+
+Modes (`WAREPATH_MODE`): `simulation` (default, built-in demo, no MQTT), `simulator`
+(Python simulator over MQTT), `physical` (ESP32 over MQTT).
+
+The database is optional: without it the backend still runs, but nothing is saved.
+Backend settings: `DATABASE_URL` (default `postgres://warepath:warepath@127.0.0.1:5433/warepath`,
+port 5433 because the Docker database is published there) and `MQTT_BROKER_URL`.
+
+Useful extras:
+
+```bash
+curl localhost:3000/api/events                 # latest movement events
+curl localhost:3000/api/inventory/001/history  # history of one item
+curl -X POST localhost:3000/api/inventory/reset-demo   # restore demo stock
+docker exec -it warepath-postgres psql -U warepath -c "select * from movement_events order by id desc limit 10;"
+```
+
+## MQTT topics
+
+| Topic | Message |
+|---|---|
+| `warepath/workers/W001/location` | `{"x":3,"y":4}` (whole numbers, x 0..6, y 0..8, not a shelf cell) |
+| `warepath/items/001/event` | `{"type":"picked"}` (worker must be at the shelf) or `{"type":"moved","toShelf":"B4"}` |
+
+Optional `"source":"simulator"` or `"esp32"` in any message. Invalid messages are rejected and
+written to the `system_logs` table.
 
 ## Physical worker location
 

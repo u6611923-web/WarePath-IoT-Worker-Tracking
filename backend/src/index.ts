@@ -3,12 +3,18 @@ import express from "express";
 import cors from "cors";
 import { Server } from "socket.io";
 
-import { workerMode } from "./config";
+import { isLive, mqttBrokerUrl, workerMode } from "./config";
+import { initDb } from "./db";
 import inventoryRoutes from "./routes/inventory";
 import workerRoutes from "./routes/workers";
 import routingRoutes from "./routes/routing";
-import { startWorkerLocationFeed } from "./services/workerLocationFeed";
-import { getWorker } from "./services/warehouseService";
+import eventRoutes from "./routes/events";
+import { startMqttFeed } from "./services/mqttFeed";
+import { loadInventory } from "./services/persistence";
+import { bus } from "./services/realtime";
+import {
+  getInventory, getStats, getWorker, setInventory,
+} from "./services/warehouseService";
 
 const app = express();
 const server = createServer(app);
@@ -23,7 +29,7 @@ app.use(express.json());
 app.get("/", (_req, res) => {
   res.json({
     name: "WarePath Backend",
-    version: "0.1.0",
+    version: "0.2.0",
     status: "online",
     mode: workerMode,
   });
@@ -39,6 +45,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/workers", workerRoutes);
 app.use("/api/routes", routingRoutes);
+app.use("/api/events", eventRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({
@@ -46,28 +53,45 @@ app.use((_req, res) => {
   });
 });
 
-if (workerMode === "physical") {
-  const io = new Server(server, {
-    cors: { origin: frontendOrigin },
-    allowRequest: (request, callback) => {
-      const origin = request.headers.origin;
-      callback(null, origin === undefined || origin === frontendOrigin);
-    },
-  });
+// Socket.IO pushes live updates to the dashboard.
+const io = new Server(server, {
+  cors: { origin: frontendOrigin },
+  allowRequest: (request, callback) => {
+    const origin = request.headers.origin;
+    callback(null, origin === undefined || origin === frontendOrigin);
+  },
+});
 
-  io.on("connection", (socket) => {
-    socket.emit("worker:location", getWorker());
-  });
-  startWorkerLocationFeed(() => {
-    io.emit("worker:location", getWorker());
+io.on("connection", (socket) => {
+  socket.emit("worker:location", getWorker());
+});
+
+bus.on("worker", () => io.emit("worker:location", getWorker()));
+bus.on("inventory", () =>
+  io.emit("inventory:update", { inventory: getInventory(), stats: getStats() })
+);
+bus.on("event", (event) => io.emit("event:new", event));
+
+async function main() {
+  // Stock levels survive restarts when the database is available.
+  if (await initDb()) {
+    const saved = await loadInventory();
+    if (saved) setInventory(saved);
+  }
+
+  if (isLive) startMqttFeed(mqttBrokerUrl);
+
+  server.listen(PORT, "127.0.0.1", () => {
+    console.log("--------------------------------");
+    console.log("WarePath Backend Server");
+    console.log(`http://localhost:${PORT}`);
+    console.log("Status: ONLINE");
+    console.log(`Mode: ${workerMode}`);
+    console.log("--------------------------------");
   });
 }
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log("--------------------------------");
-  console.log("WarePath Backend Server");
-  console.log(`http://localhost:${PORT}`);
-  console.log("Status: ONLINE");
-  console.log(`Mode: ${workerMode}`);
-  console.log("--------------------------------");
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
 });
