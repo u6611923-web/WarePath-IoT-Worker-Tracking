@@ -687,3 +687,154 @@ p {
   color: #64748b;
   font-size: 14px;
 }
+
+.nav-item:not(.active):hover {
+  background: #293649;
+}
+
+.dashboard-grid.single-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stats-grid[hidden] {
+  display: none;
+}
+
+.workspace-panel {
+  min-width: 0;
+  padding: 24px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.workspace-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+}
+
+.workspace-count {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+}
+
+.workspace-note,
+.workspace-rows p {
+  margin-top: 8px;
+  color: #475569;
+  font-size: 14px;
+}
+
+.workspace-form,
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.workspace-form {
+  margin: 18px 0;
+}
+
+.workspace-form label {
+  display: grid;
+  min-width: min(100%, 220px);
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.workspace-form input,
+.workspace-form select {
+  min-height: 42px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+
+.workspace-rows {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.workspace-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.workspace-rows li:last-child {
+  border-bottom: none;
+}
+
+.stock-alert {
+  color: #854d0e;
+  background: #fef9c3;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.stock-alert.out-of-stock {
+  color: #991b1b;
+  background: #fee2e2;
+}
+
+.workspace-analytics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.shelf-measure progress {
+  flex: 1;
+  min-width: 90px;
+  height: 12px;
+  accent-color: #f36532;
+}
+
+.activity-totals {
+  margin: 14px 0 0;
+}
+
+.activity-totals div {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.activity-totals div:last-child {
+  border-bottom: none;
+}
+
+@media (max-width: 768px) {
+  .sidebar nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 12px;
+  }
+
+  .nav-item {
+    width: auto;
+    margin-bottom: 0;
+    padding: 9px;
+  }
+}

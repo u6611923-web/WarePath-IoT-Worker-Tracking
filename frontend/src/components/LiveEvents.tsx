@@ -1,5 +1,6 @@
 import { Footprints, PackageCheck, ArrowRightLeft } from "lucide-react";
 import type { LiveEvent } from "../types";
+import type { WorkerMode } from "../services/api";
 
 function place(spot: LiveEvent["from"]) {
   if (!spot) return "?";
@@ -24,17 +25,24 @@ const icons = {
   item_moved: ArrowRightLeft,
 };
 
-export default function LiveEvents({ events }: { events: LiveEvent[] }) {
+const modes: Record<WorkerMode, { label: string; empty: string }> = {
+  simulation: { label: "Built-in Demo", empty: "Collect an item to see activity here." },
+  simulator: { label: "Python Simulator", empty: "Start the Python simulator to see activity here." },
+  physical: { label: "ESP32 Tracking", empty: "Waiting for the tracker to send its first location." },
+};
+
+export default function LiveEvents({ events, mode }: { events: LiveEvent[]; mode: WorkerMode }) {
+  const { label, empty } = modes[mode];
   return (
     <div className="live-events">
       <div className="section-heading">
         <h2>Live Events</h2>
-        <span className="live-badge">MQTT</span>
+        <span className="live-badge">{label}</span>
       </div>
 
       {events.length === 0 ? (
         <p className="live-events-empty">
-          Waiting for events. Start the simulator to see activity.
+          {empty}
         </p>
       ) : (
         <ul>

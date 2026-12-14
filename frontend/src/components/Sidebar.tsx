@@ -18,9 +18,15 @@ const navigation = [
   { name: "Alerts", icon: Bell },
   { name: "Analytics", icon: BarChart3 },
   { name: "Settings", icon: Settings },
-];
+] as const;
 
-export default function Sidebar({ workerMode }: { workerMode: WorkerMode }) {
+export type WorkspaceView = (typeof navigation)[number]["name"];
+
+export default function Sidebar({ workerMode, view, onNavigate }: {
+  workerMode: WorkerMode;
+  view: WorkspaceView;
+  onNavigate: (view: WorkspaceView) => void;
+}) {
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -34,12 +40,12 @@ export default function Sidebar({ workerMode }: { workerMode: WorkerMode }) {
       <p className="menu-label">WORKSPACE</p>
 
       <nav>
-        {navigation.map(({ name, icon: Icon }, index) => (
+        {navigation.map(({ name, icon: Icon }) => (
           <button
             key={name}
-            className={`nav-item ${index === 0 ? "active" : ""}`}
-            disabled={index !== 0}
-            title={index !== 0 ? "Coming soon" : "Dashboard"}
+            className={`nav-item ${name === view ? "active" : ""}`}
+            aria-current={name === view ? "page" : undefined}
+            onClick={() => onNavigate(name)}
           >
             <Icon size={20} />
             <span>{name}</span>

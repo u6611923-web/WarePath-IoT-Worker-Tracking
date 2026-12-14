@@ -12,9 +12,11 @@ import {
 } from "lucide-react";
 
 import Sidebar from "../components/Sidebar";
+import type { WorkspaceView } from "../components/Sidebar";
 import WarehouseMap from "../components/WarehouseMap";
 import ItemList from "../components/ItemList";
 import LiveEvents from "../components/LiveEvents";
+import { Alerts, Analytics, PickLists, Settings } from "../components/WorkspaceViews";
 
 import { api, subscribeToLive } from "../services/api";
 
@@ -35,7 +37,42 @@ function samePosition(first: Point | null, second: Point | null) {
   return first?.x === second?.x && first?.y === second?.y;
 }
 
+const PICK_LIST_KEY = "warepath.pick-list";
+const THRESHOLD_KEY = "warepath.alert-threshold";
+
+function readPreference(key: string): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function savePreference(key: string, value: number | string[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default function Dashboard() {
+  const [view, setView] = useState<WorkspaceView>("Dashboard");
+  const [pickList, setPickList] = useState<string[]>(() => {
+    const saved = readPreference(PICK_LIST_KEY);
+    return Array.isArray(saved)
+      ? [...new Set(saved.filter((id): id is string => typeof id === "string"))]
+      : [];
+  });
+  const [threshold, setThreshold] = useState(() => {
+    const saved = readPreference(THRESHOLD_KEY);
+    return typeof saved === "number" && Number.isSafeInteger(saved) && saved >= 0 ? saved : 5;
+  });
+
+  useEffect(() => {
+    savePreference(PICK_LIST_KEY, pickList);
+  }, [pickList]);
   const [inventory, setInventory] =
     useState<WarehouseItem[]>([]);
 
@@ -133,14 +170,13 @@ export default function Dashboard() {
     selectedRef.current = selectedItem;
   }, [selectedItem]);
 
-  // Live modes (simulator / ESP32): the backend pushes updates, no refresh needed.
+  // All modes publish inventory events. Only MQTT modes accept live worker positions.
   useEffect(() => {
-    if (workerMode === "simulation") return;
+    let subscribed = true;
 
-    api.getEvents(15).then(setEvents).catch(() => undefined);
-
-    return subscribeToLive({
+    const unsubscribe = subscribeToLive({
       onWorker: (worker) => {
+        if (workerMode === "simulation") return;
         locationUpdates.current += 1;
         if (samePosition(physicalLocation.current.position, worker.position)) {
           return;
@@ -181,6 +217,19 @@ export default function Dashboard() {
         );
       },
     });
+
+    api.getEvents(15).then((history) => {
+      if (!subscribed) return;
+      setEvents((current) => {
+        const received = new Set(current.map((event) => event.id));
+        return [...current, ...history.filter((event) => !received.has(event.id))].slice(0, 15);
+      });
+    }).catch(() => undefined);
+
+    return () => {
+      subscribed = false;
+      unsubscribe();
+    };
   }, [workerMode]);
 
   async function selectItem(item: WarehouseItem) {
@@ -255,6 +304,7 @@ export default function Dashboard() {
       );
 
       setStats(result.stats);
+      setPickList((items) => items.includes(result.item.id) ? items.filter((id) => id !== result.item.id) : items);
       if (workerMode === "simulation") setWorkerPosition(result.workerPosition);
       setMessage(result.message);
 
@@ -341,7 +391,7 @@ export default function Dashboard() {
 
   return (
     <div className="app-layout">
-      <Sidebar workerMode={workerMode} />
+      <Sidebar workerMode={workerMode} view={view} onNavigate={setView} />
 
       <main className="main-content">
         <header className="dashboard-header">
@@ -350,12 +400,7 @@ export default function Dashboard() {
               WAREHOUSE MANAGEMENT
             </p>
 
-            <h1>Dashboard</h1>
-
-            <p>
-              Monitor, locate and optimize your
-              inventory.
-            </p>
+            <h1>{view}</h1>
           </div>
 
           <div className="header-actions">
@@ -392,13 +437,34 @@ export default function Dashboard() {
           </div>
         )}
 
-        {loading ? (
+        {view === "Settings" ? (
+          <Settings threshold={threshold} onSave={(value) => {
+            setThreshold(value);
+            return savePreference(THRESHOLD_KEY, value);
+          }} />
+        ) : loading ? (
           <div className="loading-panel">
             Loading warehouse data...
           </div>
+        ) : view === "Pick Lists" ? (
+          <PickLists
+            inventory={inventory}
+            pickList={pickList}
+            canRoute={connected && !busy && workerPosition !== null}
+            onAdd={(id) => setPickList((items) => items.includes(id) ? items : [...items, id])}
+            onRemove={(id) => setPickList((items) => items.filter((itemId) => itemId !== id))}
+            onRoute={(item) => {
+              setView("Dashboard");
+              void selectItem(item);
+            }}
+          />
+        ) : view === "Alerts" ? (
+          <Alerts inventory={inventory} threshold={threshold} />
+        ) : view === "Analytics" ? (
+          <Analytics inventory={inventory} events={events} />
         ) : (
           <>
-            <div className="stats-grid">
+            <div className="stats-grid" hidden={view !== "Dashboard"}>
               {statCards.map(
                 ({ label, value, icon: Icon, color }) => (
                   <div
@@ -420,14 +486,14 @@ export default function Dashboard() {
               )}
             </div>
 
-            <div className="dashboard-grid">
-              <ItemList
+            <div className={`dashboard-grid ${view === "Dashboard" ? "" : "single-panel"}`}>
+              {view !== "Warehouse Map" && <ItemList
                 items={inventory}
                 selectedItem={selectedItem}
                 onSelect={selectItem}
-              />
+              />}
 
-              <WarehouseMap
+              {view !== "Inventory" && <WarehouseMap
                 shelves={shelves}
                 selectedShelf={
                   selectedItem?.shelf ?? null
@@ -435,7 +501,7 @@ export default function Dashboard() {
                 path={route?.path ?? []}
                 workerPosition={workerPosition}
                 workerMode={workerMode}
-              />
+              />}
             </div>
 
             <div className="route-panel">
@@ -507,7 +573,7 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {workerMode !== "simulation" && <LiveEvents events={events} />}
+            {view === "Dashboard" && <LiveEvents events={events} mode={workerMode} />}
           </>
         )}
       </main>
