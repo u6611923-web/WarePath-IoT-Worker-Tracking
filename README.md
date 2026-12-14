@@ -83,5 +83,3 @@ node -e "const c=require('mqtt').connect('mqtt://127.0.0.1:1883'); c.once('conne
 ```
 
 Publish again with `{x:3,y:3}` to see the marker move. Refresh the dashboard to see the latest position again.
-
-For a physical two-aisle pilot, follow the [ESP32 device setup](hardware/warepath_tracker/README.md).
