@@ -28,6 +28,45 @@ export interface Worker {
   mode: WorkerMode;
 }
 
+export type TaskStatus = "pending" | "in_progress" | "done";
+
+export interface PickStop {
+  id: number;
+  order: number;
+  itemId: string;
+  itemName: string;
+  shelf: string;
+  x: number | null;
+  y: number | null;
+  status: TaskStatus;
+  completedAt: string | null;
+}
+
+export interface PickList {
+  id: number;
+  workerId: string;
+  status: TaskStatus;
+  createdAt: string;
+  naiveDistance: number;
+  optimizedDistance: number;
+  savedDistance: number;
+  savedPercent: number;
+  remainingDistance: number;
+  progress: { done: number; total: number };
+  stops: PickStop[];
+  path: Point[];
+}
+
+export interface BenchmarkResult {
+  runs: number;
+  itemsPerList: number;
+  averageListedDistance: number;
+  averageOptimizedDistance: number;
+  averageSavedPercent: number;
+  bestSavedPercent: number;
+  worstSavedPercent: number;
+}
+
 export interface RouteResult {
   item: WarehouseItem;
   algorithm: string;
@@ -53,21 +92,24 @@ export interface LiveHandlers {
   onWorker: (worker: Worker) => void;
   onInventory: (update: { inventory: WarehouseItem[]; stats: WarehouseStats }) => void;
   onEvent: (event: LiveEvent) => void;
+  onPickLists?: (lists: PickList[]) => void;
 }
 
 // Live updates pushed by the backend over Socket.IO (no page refresh needed).
-export function subscribeToLive({ onWorker, onInventory, onEvent }: LiveHandlers) {
+export function subscribeToLive({ onWorker, onInventory, onEvent, onPickLists }: LiveHandlers) {
   const server = new URL(API_URL, window.location.href).origin;
   const socket = io(server, { autoConnect: false });
   socket.on("worker:location", onWorker);
   socket.on("inventory:update", onInventory);
   socket.on("event:new", onEvent);
+  if (onPickLists) socket.on("picklist:update", onPickLists);
   socket.connect();
 
   return () => {
     socket.off("worker:location", onWorker);
     socket.off("inventory:update", onInventory);
     socket.off("event:new", onEvent);
+    if (onPickLists) socket.off("picklist:update", onPickLists);
     socket.disconnect();
   };
 }
@@ -129,6 +171,40 @@ export const api = {
     return request<ResetResult>("/workers/reset", {
       method: "POST",
     });
+  },
+
+  getItemHistory(itemId: string, limit = 20) {
+    return request<LiveEvent[]>(
+      `/inventory/${encodeURIComponent(itemId)}/history?limit=${limit}`
+    );
+  },
+
+  getPickLists() {
+    return request<PickList[]>("/pick-lists");
+  },
+
+  createPickList(itemIds: string[]) {
+    return request<PickList>("/pick-lists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemIds }),
+    });
+  },
+
+  startPickList(id: number) {
+    return request<PickList>(`/pick-lists/${id}/start`, { method: "POST" });
+  },
+
+  async deletePickList(id: number) {
+    const response = await fetch(`${API_URL}/pick-lists/${id}`, { method: "DELETE" });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.error || `Request failed: ${response.status}`);
+    }
+  },
+
+  getBenchmark(size: number, runs: number) {
+    return request<BenchmarkResult>(`/pick-lists/benchmark?size=${size}&runs=${runs}`);
   },
 
   getEvents(limit = 15) {

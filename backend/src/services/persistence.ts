@@ -123,11 +123,12 @@ export async function saveInventory(inventory: WarehouseItem[]) {
 }
 
 export async function loadInventory(): Promise<WarehouseItem[] | null> {
-  const result = await query("SELECT id, name, shelf_id, quantity, status FROM items ORDER BY id");
+  const result = await query("SELECT id, name, shelf_id, quantity, status, last_seen_at FROM items ORDER BY id");
   if (!result) return null;
   return result.rows.map((row) => ({
     id: row.id, name: row.name, shelf: row.shelf_id,
     quantity: row.quantity, status: row.status,
+    lastSeenAt: new Date(row.last_seen_at).toISOString(),
   }));
 }
 

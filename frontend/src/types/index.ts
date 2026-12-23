@@ -4,6 +4,7 @@ export interface WarehouseItem {
   shelf: string;
   quantity: number;
   status: "available" | "low-stock" | "missing";
+  lastSeenAt?: string; // ISO time of the last event about this item
 }
 
 export interface Point {

@@ -7,7 +7,8 @@ import {
 import {
   logSystem, recordItemMoved, recordPick, recordWorkerMoved, touchWorker,
 } from "./persistence";
-import { emitEvent, emitInventory, emitWorker } from "./realtime";
+import { onItemPicked } from "./pickListService";
+import { bus, emitEvent, emitInventory, emitWorker } from "./realtime";
 
 // MQTT topics (the same for the Python simulator and the ESP32):
 //   warepath/workers/W001/location   {"x":3,"y":4}
@@ -15,6 +16,7 @@ import { emitEvent, emitInventory, emitWorker } from "./realtime";
 const WORKER_TOPIC = "warepath/workers/+/location";
 const ITEM_TOPIC = "warepath/items/+/event";
 const KNOWN_WORKER = "W001"; // the prototype tracks one worker
+const TASKS_TOPIC = `warepath/workers/${KNOWN_WORKER}/tasks`;
 
 const defaultSource: EventSource = workerMode === "physical" ? "esp32" : "simulator";
 
@@ -81,6 +83,7 @@ async function handleItemEvent(itemId: string, raw: string) {
     await logSystem("info", "mqtt", `${result.item.name} picked from ${result.fromShelf} (${result.item.quantity} left)`);
     emitInventory();
     emitEvent(event);
+    await onItemPicked(itemId);
   } else if (payload.type === "moved" && typeof payload.toShelf === "string") {
     const result = applyItemMove(itemId, payload.toShelf);
     if (!result.ok) {
@@ -107,6 +110,12 @@ export function startMqttFeed(brokerUrl: string | undefined) {
     password: process.env.MQTT_PASSWORD,
     rejectUnauthorized: true,
     resubscribe: false,
+  });
+
+  // Pick lists are sent to the worker's device (retained, so a device that connects late still gets them):
+  //   warepath/workers/W001/tasks   {"listId":3,"stops":[{"itemId":"001","shelf":"A1","x":2,"y":1}, ...]}
+  bus.on("tasks", (tasks) => {
+    client.publish(TASKS_TOPIC, JSON.stringify(tasks), { qos: 1, retain: true });
   });
 
   client.on("connect", () => {

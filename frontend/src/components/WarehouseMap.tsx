@@ -1,8 +1,15 @@
 import type { Point, Shelf } from "../types";
 import type { WorkerMode } from "../services/api";
 
+export interface MapStop {
+  shelf: string;
+  order: number;
+  done: boolean;
+}
+
 interface Props {
   shelves: Shelf[];
+  stops?: MapStop[];
   selectedShelf: string | null;
   path: Point[];
   workerPosition: Point | null;
@@ -11,6 +18,7 @@ interface Props {
 
 export default function WarehouseMap({
   shelves,
+  stops = [],
   selectedShelf,
   path,
   workerPosition,
@@ -90,6 +98,32 @@ export default function WarehouseMap({
               }
               strokeWidth="2"
             />
+
+            {stops
+              .filter((stop) => stop.shelf === shelf.id)
+              .map((stop) => (
+                <g key={`stop-${stop.order}`}>
+                  <circle
+                    cx={shelf.x * cellSize + cellSize - 12}
+                    cy={shelf.y * cellSize + 12}
+                    r="11"
+                    fill={stop.done ? "#16a34a" : "#f36532"}
+                    stroke="white"
+                    strokeWidth="2"
+                  />
+                  <text
+                    x={shelf.x * cellSize + cellSize - 12}
+                    y={shelf.y * cellSize + 12}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize="12"
+                    fontWeight="bold"
+                    fill="white"
+                  >
+                    {stop.order}
+                  </text>
+                </g>
+              ))}
 
             <text
               x={shelf.x * cellSize + cellSize / 2}

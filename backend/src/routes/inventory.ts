@@ -9,6 +9,7 @@ import {
   resetInventory,
 } from "../services/warehouseService";
 import { itemHistory, logSystem, recordPick, saveInventory } from "../services/persistence";
+import { onItemPicked } from "../services/pickListService";
 import { emitEvent, emitInventory } from "../services/realtime";
 
 const router = Router();
@@ -68,6 +69,7 @@ router.post("/:id/collect", async (req, res) => {
   const event = await recordPick(result.item, fromShelf, "W001", getWorkerPosition(), "api");
   emitInventory();
   emitEvent(event);
+  await onItemPicked(req.params.id);
 
   res.json(result);
 });

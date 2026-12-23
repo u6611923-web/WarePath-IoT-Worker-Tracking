@@ -9,8 +9,10 @@ import inventoryRoutes from "./routes/inventory";
 import workerRoutes from "./routes/workers";
 import routingRoutes from "./routes/routing";
 import eventRoutes from "./routes/events";
+import pickListRoutes from "./routes/pickLists";
 import { startMqttFeed } from "./services/mqttFeed";
 import { loadInventory } from "./services/persistence";
+import { listPickLists, loadPickLists } from "./services/pickListService";
 import { bus } from "./services/realtime";
 import {
   getInventory, getStats, getWorker, setInventory,
@@ -29,7 +31,7 @@ app.use(express.json());
 app.get("/", (_req, res) => {
   res.json({
     name: "WarePath Backend",
-    version: "0.2.0",
+    version: "0.3.0",
     status: "online",
     mode: workerMode,
   });
@@ -46,6 +48,7 @@ app.use("/api/inventory", inventoryRoutes);
 app.use("/api/workers", workerRoutes);
 app.use("/api/routes", routingRoutes);
 app.use("/api/events", eventRoutes);
+app.use("/api/pick-lists", pickListRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({
@@ -71,12 +74,14 @@ bus.on("inventory", () =>
   io.emit("inventory:update", { inventory: getInventory(), stats: getStats() })
 );
 bus.on("event", (event) => io.emit("event:new", event));
+bus.on("picklist", () => io.emit("picklist:update", listPickLists()));
 
 async function main() {
   // Stock levels survive restarts when the database is available.
   if (await initDb()) {
     const saved = await loadInventory();
     if (saved) setInventory(saved);
+    await loadPickLists();
   }
 
   if (isLive) startMqttFeed(mqttBrokerUrl);

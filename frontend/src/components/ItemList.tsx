@@ -45,7 +45,6 @@ export default function ItemList({
               selectedItem?.id === item.id ? "selected" : ""
             }`}
             onClick={() => onSelect(item)}
-            disabled={item.quantity === 0}
           >
             <div className="item-icon">
               <Package size={23} />

@@ -48,8 +48,23 @@ Useful extras:
 curl localhost:3000/api/events                 # latest movement events
 curl localhost:3000/api/inventory/001/history  # history of one item
 curl -X POST localhost:3000/api/inventory/reset-demo   # restore demo stock
+curl localhost:3000/api/pick-lists                     # pick lists with distances and progress
 docker exec -it warepath-postgres psql -U warepath -c "select * from movement_events order by id desc limit 10;"
 ```
+
+## Pick lists (route optimization)
+
+On the dashboard, click items in the order a customer ordered them and press **Create optimized list**.
+WarePath tries every visiting order (up to 8 stops; nearest-neighbour above that) and keeps the one with
+the least walking. The card shows the listed-order distance, the optimized distance and the percentage saved.
+**Start picking** sends the stops to the worker's device; each pick marks its stop as done.
+
+```bash
+python3 simulator/main.py --wait-for-lists     # the simulator waits for a list, then picks it in order
+curl "localhost:3000/api/pick-lists/benchmark?size=4&runs=300"   # average saving over random lists
+```
+
+In plain `simulation` mode (no MQTT) select each item and press Collect Item instead.
 
 ## MQTT topics
 
@@ -57,6 +72,8 @@ docker exec -it warepath-postgres psql -U warepath -c "select * from movement_ev
 |---|---|
 | `warepath/workers/W001/location` | `{"x":3,"y":4}` (whole numbers, x 0..6, y 0..8, not a shelf cell) |
 | `warepath/items/001/event` | `{"type":"picked"}` (worker must be at the shelf) or `{"type":"moved","toShelf":"B4"}` |
+
+| `warepath/workers/W001/tasks` | Backend -> device (retained): `{"listId":3,"stops":[{"itemId":"001","shelf":"A1","x":2,"y":1}]}`, or `{"listId":null,"stops":[]}` when there is nothing to do |
 
 Optional `"source":"simulator"` or `"esp32"` in any message. Invalid messages are rejected and
 written to the `system_logs` table.

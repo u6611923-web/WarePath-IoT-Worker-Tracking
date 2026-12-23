@@ -17,6 +17,8 @@ import WarehouseMap from "../components/WarehouseMap";
 import ItemList from "../components/ItemList";
 import LiveEvents from "../components/LiveEvents";
 import { Alerts, Analytics, PickLists, Settings } from "../components/WorkspaceViews";
+import ItemDetail from "../components/ItemDetail";
+import OptimizedPickLists from "../components/PickLists";
 
 import { api, subscribeToLive } from "../services/api";
 
@@ -24,6 +26,7 @@ import type {
   WarehouseStats,
   RouteResult,
   WorkerMode,
+  PickList,
 } from "../services/api";
 
 import type {
@@ -87,6 +90,8 @@ export default function Dashboard() {
   const [workerMode, setWorkerMode] = useState<WorkerMode>("simulation");
 
   const [events, setEvents] = useState<LiveEvent[]>([]);
+  const [pickLists, setPickLists] = useState<PickList[]>([]);
+  const [focusedListId, setFocusedListId] = useState<number | null>(null);
 
   const [route, setRoute] =
     useState<RouteResult | null>(null);
@@ -128,11 +133,13 @@ export default function Dashboard() {
         statsData,
         workerData,
         shelfData,
+        pickListData,
       ] = await Promise.all([
         api.getInventory(),
         api.getStats(),
         api.getWorker(),
         api.getShelves(),
+        api.getPickLists(),
       ]);
 
       setInventory(inventoryData);
@@ -143,6 +150,7 @@ export default function Dashboard() {
         setWorkerPosition(workerData.position);
       }
       setShelves(shelfData);
+      setPickLists(pickListData);
 
       setSelectedItem(null);
       setRoute(null);
@@ -190,7 +198,7 @@ export default function Dashboard() {
 
         // Live re-routing: the worker moved, so recalculate the selected route.
         const selected = selectedRef.current;
-        if (!selected) return;
+        if (!selected || selected.quantity === 0) return;
         api.getRoute(selected.id)
           .then((result) => {
             if (
@@ -201,10 +209,7 @@ export default function Dashboard() {
             }
           })
           .catch(() => {
-            if (selectedRef.current?.id === selected.id) {
-              setSelectedItem(null);
-              setRoute(null);
-            }
+            if (selectedRef.current?.id === selected.id) setRoute(null);
           });
       },
       onInventory: ({ inventory: latest, stats: latestStats }) => {
@@ -216,6 +221,7 @@ export default function Dashboard() {
           [event, ...previous.filter((e) => e.id !== event.id)].slice(0, 15)
         );
       },
+      onPickLists: setPickLists,
     });
 
     api.getEvents(15).then((history) => {
@@ -232,12 +238,25 @@ export default function Dashboard() {
     };
   }, [workerMode]);
 
+  async function refreshPickLists() {
+    try {
+      setPickLists(await api.getPickLists());
+    } catch {
+      /* the next live update will fix it */
+    }
+  }
+
   async function selectItem(item: WarehouseItem) {
-    if (
-      actionLock.current ||
-      !connected ||
-      item.quantity === 0
-    ) return;
+    if (actionLock.current || !connected) return;
+
+    // Out of stock: no route, but the history and last known shelf are still useful.
+    if (item.quantity === 0) {
+      setSelectedItem(item);
+      setRoute(null);
+      setError("");
+      setMessage(`${item.name} is out of stock. Last known shelf: ${item.shelf}.`);
+      return;
+    }
 
     actionLock.current = true;
     const locationRevision = physicalLocation.current.revision;
@@ -307,6 +326,7 @@ export default function Dashboard() {
       setPickList((items) => items.includes(result.item.id) ? items.filter((id) => id !== result.item.id) : items);
       if (workerMode === "simulation") setWorkerPosition(result.workerPosition);
       setMessage(result.message);
+      void refreshPickLists();
 
       setSelectedItem(null);
       setRoute(null);
@@ -357,6 +377,21 @@ export default function Dashboard() {
       actionLock.current = false;
     }
   }
+
+  // The map shows the selected item's route, otherwise the pick list being picked (or chosen).
+  const focusedList =
+    pickLists.find((list) => list.status === "in_progress") ??
+    pickLists.find((list) => list.id === focusedListId && list.status !== "done") ??
+    null;
+  const mapPath = route?.path ?? focusedList?.path ?? [];
+  const mapStops = (focusedList?.stops ?? []).map((stop) => ({
+    shelf: stop.shelf,
+    order: stop.order,
+    done: stop.status === "done",
+  }));
+  const detailItem = selectedItem
+    ? inventory.find((item) => item.id === selectedItem.id) ?? selectedItem
+    : null;
 
   const routeMessage = route
     ? `Route calculated to shelf ${route.item.shelf}`
@@ -447,17 +482,28 @@ export default function Dashboard() {
             Loading warehouse data...
           </div>
         ) : view === "Pick Lists" ? (
-          <PickLists
-            inventory={inventory}
-            pickList={pickList}
-            canRoute={connected && !busy && workerPosition !== null}
-            onAdd={(id) => setPickList((items) => items.includes(id) ? items : [...items, id])}
-            onRemove={(id) => setPickList((items) => items.filter((itemId) => itemId !== id))}
-            onRoute={(item) => {
-              setView("Dashboard");
-              void selectItem(item);
-            }}
-          />
+          <>
+            <OptimizedPickLists
+              inventory={inventory}
+              lists={pickLists}
+              focusedId={focusedListId}
+              workerMode={workerMode}
+              onFocus={setFocusedListId}
+              onWatch={() => setView("Dashboard")}
+              onChanged={refreshPickLists}
+            />
+            <PickLists
+              inventory={inventory}
+              pickList={pickList}
+              canRoute={connected && !busy && workerPosition !== null}
+              onAdd={(id) => setPickList((items) => items.includes(id) ? items : [...items, id])}
+              onRemove={(id) => setPickList((items) => items.filter((itemId) => itemId !== id))}
+              onRoute={(item) => {
+                setView("Dashboard");
+                void selectItem(item);
+              }}
+            />
+          </>
         ) : view === "Alerts" ? (
           <Alerts inventory={inventory} threshold={threshold} />
         ) : view === "Analytics" ? (
@@ -493,15 +539,20 @@ export default function Dashboard() {
                 onSelect={selectItem}
               />}
 
-              {view !== "Inventory" && <WarehouseMap
-                shelves={shelves}
-                selectedShelf={
-                  selectedItem?.shelf ?? null
-                }
-                path={route?.path ?? []}
-                workerPosition={workerPosition}
-                workerMode={workerMode}
-              />}
+              <div className="map-column">
+                {view !== "Inventory" && <WarehouseMap
+                  shelves={shelves}
+                  stops={mapStops}
+                  selectedShelf={
+                    selectedItem?.shelf ?? null
+                  }
+                  path={mapPath}
+                  workerPosition={workerPosition}
+                  workerMode={workerMode}
+                />}
+
+                {detailItem && <ItemDetail item={detailItem} />}
+              </div>
             </div>
 
             <div className="route-panel">

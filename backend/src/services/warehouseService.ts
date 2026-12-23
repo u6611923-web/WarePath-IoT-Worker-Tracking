@@ -10,7 +10,7 @@ import { dijkstra } from "../algorithms/dijkstra";
 import { workerMode } from "../config";
 import type { Point, WarehouseItem } from "../types";
 
-const inventory = items.map((item) => ({ ...item }));
+const inventory = items.map((item) => ({ ...item, lastSeenAt: new Date().toISOString() }));
 
 let workerPosition: Point | null =
   workerMode === "simulation" ? { ...startPosition } : null;
@@ -25,6 +25,13 @@ export function accessCell(shelfId: string): Point | null {
   const shelf = shelves.find((s) => s.id === shelfId);
   if (!shelf) return null;
   return { x: shelf.id.startsWith("A") ? shelf.x + 1 : shelf.x - 1, y: shelf.y };
+}
+
+const blockedCells = shelves.map((shelf) => ({ x: shelf.x, y: shelf.y }));
+
+// Shortest walk between two grid cells, avoiding shelves. Empty if unreachable.
+export function gridPath(from: Point, to: Point): Point[] {
+  return dijkstra(from, to, blockedCells);
 }
 
 export function getInventory() {
@@ -84,7 +91,7 @@ export function setInventory(rows: WarehouseItem[]) {
 export function resetInventory() {
   for (const seed of items) {
     const item = getItem(seed.id);
-    if (item) Object.assign(item, seed);
+    if (item) Object.assign(item, seed, { lastSeenAt: new Date().toISOString() });
   }
   pickedCount = 0;
 }
@@ -106,6 +113,7 @@ export function applyPick(itemId: string): PickResult {
 
   item.quantity -= 1;
   item.status = statusFor(item.quantity);
+  item.lastSeenAt = new Date().toISOString();
   pickedCount += 1;
   return { ok: true, item, fromShelf: item.shelf };
 }
@@ -122,6 +130,7 @@ export function applyItemMove(itemId: string, toShelf: string): MoveResult {
   }
   const fromShelf = item.shelf;
   item.shelf = toShelf;
+  item.lastSeenAt = new Date().toISOString();
   return { ok: true, item, fromShelf };
 }
 
@@ -190,6 +199,7 @@ export function collectItem(itemId: string) {
   item.quantity -= 1;
 
   item.status = statusFor(item.quantity);
+  item.lastSeenAt = new Date().toISOString();
 
   if (workerMode === "simulation") {
     workerPosition = { ...route.destination };

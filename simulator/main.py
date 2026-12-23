@@ -6,9 +6,17 @@ backend cannot tell the difference (and the real hardware is a drop-in replaceme
     warepath/workers/W001/location   {"x": 3, "y": 4}
     warepath/items/001/event         {"type": "picked"}
 
+The backend can also send the worker a pick list on:
+
+    warepath/workers/W001/tasks      {"listId": 3, "stops": [{"itemId": "001", "shelf": "A1"}, ...]}
+
+The simulator then walks those stops in the given order. Without a list it wanders:
+it picks random items that are still in stock (it asks the backend API for stock).
+
 Usage (from the project root):
     pip install -r simulator/requirements.txt
-    python3 simulator/main.py                     # normal run
+    python3 simulator/main.py                     # follow pick lists, otherwise wander
+    python3 simulator/main.py --wait-for-lists    # stand still until a pick list arrives
     python3 simulator/main.py --bad-data          # also send invalid data on purpose
     python3 simulator/main.py --picks 3 --speed 0.3
 """
@@ -16,7 +24,9 @@ import argparse
 import json
 import random
 import sys
+import threading
 import time
+import urllib.request
 from collections import deque
 from urllib.parse import urlparse
 
@@ -26,6 +36,7 @@ import paho.mqtt.client as mqtt
 GRID_W, GRID_H = 7, 9
 START = (3, 7)
 WORKER_ID = "W001"
+TASKS_TOPIC = f"warepath/workers/{WORKER_ID}/tasks"
 SHELVES = {f"A{n}": (1, n) for n in range(1, 7)} | {f"B{n}": (5, n) for n in range(1, 7)}
 ITEMS = {  # item id -> shelf
     "001": "A1", "002": "A2", "003": "A3",
@@ -65,14 +76,67 @@ class Simulator:
         self.args = args
         self.rng = random.Random(args.seed)
         self.position = START
+        self.stops: list[str] = []          # item ids still to pick from the current pick list
+        self.list_id = None
+        self.lock = threading.Lock()
+        self.announced_waiting = False
+        self.announced_empty = False
         host, port = self.parse_broker(args.broker)
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="warepath-simulator")
+        self.client.on_connect = self.on_connect
+        self.client.on_message = self.on_message
         try:
             self.client.connect(host, port, keepalive=30)
         except OSError as error:
             sys.exit(f"Cannot reach the MQTT broker at {host}:{port} ({error}).\n"
                      "Start it with:  docker compose up -d")
         self.client.loop_start()
+
+    def on_connect(self, client, userdata, flags, reason_code, properties):
+        client.subscribe(TASKS_TOPIC, qos=1)
+
+    def on_message(self, client, userdata, message):
+        """A pick list (or an empty list = nothing to do) from the backend."""
+        try:
+            data = json.loads(message.payload.decode("utf-8"))
+            stops = [stop["itemId"] for stop in data.get("stops", []) if stop.get("itemId") in ITEMS]
+        except (ValueError, KeyError, AttributeError):
+            return
+        with self.lock:
+            self.list_id = data.get("listId")
+            self.stops = stops
+        if stops:
+            print(f"\n[pick list #{self.list_id}] received stops: {', '.join(stops)}")
+
+    def fetch_stock(self):
+        """Current stock per item id from the backend API, or None if it cannot be reached."""
+        try:
+            url = self.args.api.rstrip("/") + "/api/inventory"
+            with urllib.request.urlopen(url, timeout=2) as response:
+                return {item["id"]: item["quantity"] for item in json.load(response)}
+        except Exception:
+            return None
+
+    def next_item(self):
+        """Pick list stop first; otherwise a random item that is in stock; None = nothing to do."""
+        with self.lock:
+            if self.stops:
+                self.announced_waiting = False
+                return self.stops[0]
+        if self.args.wait_for_lists:
+            if not self.announced_waiting:
+                print("Waiting for a pick list (create and start one on the dashboard)...")
+                self.announced_waiting = True
+            return None
+        stock = self.fetch_stock()
+        choices = [i for i in ITEMS if stock is None or stock.get(i, 0) > 0]
+        if not choices:
+            if not self.announced_empty:
+                print("Everything is out of stock. Restock with:  curl -X POST localhost:3000/api/inventory/reset-demo")
+                self.announced_empty = True
+            return None
+        self.announced_empty = False
+        return self.rng.choice(choices)
 
     @staticmethod
     def parse_broker(value: str):
@@ -118,7 +182,10 @@ class Simulator:
         self.publish_location(self.position)
         picks = 0
         while self.args.picks == 0 or picks < self.args.picks:
-            item = self.rng.choice(list(ITEMS))
+            item = self.next_item()
+            if item is None:
+                time.sleep(1.0)
+                continue
             goal = access_cell(ITEMS[item])
             print(f"\nNext: item {item} on shelf {ITEMS[item]}, walking to {goal}")
             for cell in shortest_path(self.position, goal)[1:]:
@@ -128,6 +195,9 @@ class Simulator:
                 self.maybe_send_bad_data()
             time.sleep(self.args.pick_delay)
             self.publish_pick(item)
+            with self.lock:
+                if item in self.stops:
+                    self.stops.remove(item)
             picks += 1
         print(f"\nDone: {picks} picks.")
 
@@ -142,6 +212,9 @@ def main():
     parser.add_argument("--speed", type=float, default=1.0, help="seconds per grid step")
     parser.add_argument("--pick-delay", type=float, default=1.5, help="seconds before each pick")
     parser.add_argument("--picks", type=int, default=0, help="stop after N picks (0 = forever)")
+    parser.add_argument("--api", default="http://127.0.0.1:3000", help="backend URL (used to read stock)")
+    parser.add_argument("--wait-for-lists", action="store_true",
+                        help="do nothing until the backend sends a pick list")
     parser.add_argument("--bad-data", action="store_true", help="also publish invalid messages")
     parser.add_argument("--seed", type=int, default=None, help="random seed for repeatable runs")
     simulator = Simulator(parser.parse_args())
