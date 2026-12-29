@@ -10,6 +10,33 @@ const API_URL =
   import.meta.env.VITE_API_URL ||
   "http://localhost:3000/api";
 
+export interface InventoryImportItem {
+  id: string;
+  name: string;
+  shelf: string;
+  quantity: number;
+}
+
+export interface InventoryImportRow {
+  row: number;
+  item: InventoryImportItem;
+  previous: InventoryImportItem | null;
+  action: "add" | "update" | "unchanged";
+}
+
+export interface InventoryImportPreview {
+  rows: InventoryImportRow[];
+  errors: string[];
+  revision: string;
+  persistent: boolean;
+}
+
+export interface InventoryImportResult {
+  added: number;
+  updated: number;
+  inventory: WarehouseItem[];
+}
+
 export interface WarehouseStats {
   totalStock: number;
   totalProducts: number;
@@ -136,6 +163,22 @@ async function request<T>(
 }
 
 export const api = {
+  previewInventoryImport(rows: unknown[][]) {
+    return request<InventoryImportPreview>("/inventory/import/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rows }),
+    });
+  },
+
+  importInventory(rows: unknown[][], revision: string) {
+    return request<InventoryImportResult>("/inventory/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rows, revision }),
+    });
+  },
+
   getInventory() {
     return request<WarehouseItem[]>("/inventory");
   },

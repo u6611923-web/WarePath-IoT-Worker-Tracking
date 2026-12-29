@@ -1,3 +1,5 @@
+import { previewInventoryImport, commitInventoryImport } from "../services/inventoryImport";
+import { isDbReady } from "../db";
 import { Router } from "express";
 
 import {
@@ -29,6 +31,21 @@ router.post("/reset-demo", async (_req, res) => {
   await logSystem("info", "api", "Demo inventory reset");
   emitInventory();
   res.json({ message: "Demo inventory reset", stats: getStats() });
+});
+
+router.post("/import/preview", (req, res) => {
+  res.json({ ...previewInventoryImport(req.body?.rows), persistent: isDbReady() });
+});
+
+router.post("/import", async (req, res) => {
+  try {
+    const result = await commitInventoryImport(req.body?.rows, req.body?.revision);
+    if ("error" in result) { res.status(409).json(result); return; }
+    emitInventory();
+    res.json(result);
+  } catch {
+    res.status(500).json({ error: "Unable to apply import." });
+  }
 });
 
 router.get("/:id", (req, res) => {

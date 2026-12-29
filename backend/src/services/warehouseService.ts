@@ -218,3 +218,11 @@ export function resetWorker() {
     workerPosition,
   };
 }
+
+export function applyInventoryImport(rows: WarehouseItem[]) {
+  for (const row of rows) {
+    const existing = getItem(row.id);
+    if (existing) Object.assign(existing, row);
+    else inventory.push({ ...row, lastSeenAt: row.lastSeenAt ?? new Date().toISOString() });
+  }
+}

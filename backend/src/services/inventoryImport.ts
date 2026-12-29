@@ -1,3 +1,6 @@
+
+import { isDbReady, transaction } from "../db";
+import { applyInventoryImport } from "./warehouseService";
 import { getInventory, getShelves, statusFor } from "./warehouseService";
 import type { WarehouseItem } from "../types";
 
@@ -72,3 +75,31 @@ export function materializeImport(rows: InventoryImportRow[]): WarehouseItem[] {
   }));
 }
 import { createHash } from "node:crypto";
+
+// Recheck the preview immediately before applying it.
+export async function commitInventoryImport(input: unknown, revision: unknown) {
+  const preview = previewInventoryImport(input);
+  if (preview.errors.length || !preview.revision || revision !== preview.revision) {
+    return { error: "Import changed or contains errors. Preview again." } as const;
+  }
+  const changes = materializeImport(preview.rows);
+  const persistent = isDbReady();
+  if (persistent) {
+    const saved = await transaction(async (client) => {
+      for (const item of changes) {
+        await client.query(
+          `INSERT INTO items (id, name, shelf_id, quantity, status, last_seen_at)
+           VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, shelf_id=EXCLUDED.shelf_id,
+             quantity=EXCLUDED.quantity, status=EXCLUDED.status, last_seen_at=EXCLUDED.last_seen_at`,
+          [item.id, item.name, item.shelf, item.quantity, item.status, item.lastSeenAt]
+        );
+      }
+    });
+    if (!saved) return { error: "Database save failed. Import was not applied." } as const;
+  }
+  applyInventoryImport(changes);
+  return { added: preview.rows.filter(r => r.action === "add").length,
+    updated: preview.rows.filter(r => r.action === "update").length,
+    inventory: getInventory(), persistent };
+}

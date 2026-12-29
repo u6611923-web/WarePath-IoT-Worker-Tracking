@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
+import WorkerSettings from "../components/WorkerSettings";
 import Sidebar from "../components/Sidebar";
 import type { WorkspaceView } from "../components/Sidebar";
 import WarehouseMap from "../components/WarehouseMap";
@@ -20,9 +21,11 @@ import { Alerts, Analytics, PickLists, Settings } from "../components/WorkspaceV
 import ItemDetail from "../components/ItemDetail";
 import OptimizedPickLists from "../components/PickLists";
 
+
 import { api, subscribeToLive } from "../services/api";
 
 import type {
+  Worker,
   WarehouseStats,
   RouteResult,
   WorkerMode,
@@ -88,6 +91,7 @@ export default function Dashboard() {
 
   const [workerPosition, setWorkerPosition] =
     useState<Point | null>(null);
+  const [workerData, setWorkerData] = useState<Worker | null>(null);
   const [workerMode, setWorkerMode] = useState<WorkerMode>("simulation");
 
   const [events, setEvents] = useState<LiveEvent[]>([]);
@@ -148,6 +152,7 @@ export default function Dashboard() {
       setInventory(inventoryData);
       setStats(statsData);
       setWorkerMode(workerData.mode);
+      setWorkerData(workerData);
       if (locationUpdates.current === locationUpdatesAtRequest) {
         physicalLocation.current.position = workerData.position;
         setWorkerPosition(workerData.position);
@@ -188,6 +193,7 @@ export default function Dashboard() {
 
     const unsubscribe = subscribeToLive({
       onWorker: (worker) => {
+        setWorkerData(worker);
         if (workerMode === "simulation") return;
         locationUpdates.current += 1;
         if (samePosition(physicalLocation.current.position, worker.position)) {
@@ -580,16 +586,27 @@ export default function Dashboard() {
           </div>
         )}
 
-        {view === "Settings" ? (
-          <Settings
-            threshold={threshold}
-            onSave={(value) => {
-              setThreshold(value);
-              return savePreference(THRESHOLD_KEY, value);
-            }}
-          />
+{view === "Settings" ? (
+  <>
+    <WorkerSettings
+      worker={
+        workerData
+          ? { ...workerData, position: workerPosition }
+          : null
+      }
+      lists={pickLists}
+      connected={connected}
+    />
 
-        ) : loading ? (
+    <Settings
+      threshold={threshold}
+      onSave={(value) => {
+        setThreshold(value);
+        return savePreference(THRESHOLD_KEY, value);
+      }}
+    />
+  </>
+) : loading ? (
           <div className="loading-panel">
             Loading warehouse data...
           </div>
