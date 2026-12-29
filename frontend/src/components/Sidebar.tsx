@@ -22,10 +22,11 @@ const navigation = [
 
 export type WorkspaceView = (typeof navigation)[number]["name"];
 
-export default function Sidebar({ workerMode, view, onNavigate }: {
+export default function Sidebar({ workerMode, view, onNavigate, administration }: {
   workerMode: WorkerMode;
   view: WorkspaceView;
   onNavigate: (view: WorkspaceView) => void;
+  administration: boolean;
 }) {
   return (
     <aside className="sidebar">
@@ -40,7 +41,7 @@ export default function Sidebar({ workerMode, view, onNavigate }: {
       <p className="menu-label">WORKSPACE</p>
 
       <nav>
-        {navigation.map(({ name, icon: Icon }) => (
+        {navigation.filter(({ name }) => administration || name !== "Analytics").map(({ name, icon: Icon }) => (
           <button
             key={name}
             className={`nav-item ${name === view ? "active" : ""}`}

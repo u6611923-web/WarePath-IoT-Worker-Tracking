@@ -32,6 +32,28 @@ python3 simulator/main.py
 
 Windows PowerShell: use `npm.cmd` and set the mode with `$env:WAREPATH_MODE = 'simulator'`.
 
+## Worker and administrator accounts
+
+Use **Register a worker account** on the sign-in page for floor workers.
+To provision an administrator, build the backend, then run the following from
+`backend/` in PowerShell. Set the same `WAREPATH_ACCOUNTS_DB` as the server if
+you customized the account database path.
+
+```powershell
+npm.cmd run build
+$env:WAREPATH_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Admin password' -AsSecureString)).Password
+node dist/createAdmin.js 'Warehouse Admin' 'admin@example.com'
+Remove-Item Env:WAREPATH_ADMIN_PASSWORD
+```
+
+The account and ESP32 activity store is local SQLite and requires Node.js 24 or
+later. Keep it private and backed up independently from warehouse inventory in
+PostgreSQL. In **Administration**, assign each worker the ID configured on their
+ESP32 (for example, `W001`). Use physical mode for ESP32 activity. A worker's
+sign-in status reports whether they have a valid session. It does not depend on
+the tracker's signal. Pick-list routing still uses the prototype's primary
+tracker, `W001`.
+
 Simulator options: `--speed 0.5` (seconds per step), `--picks 5` (stop after 5 picks),
 `--bad-data` (also send invalid messages on purpose), `--seed 1` (repeatable run).
 

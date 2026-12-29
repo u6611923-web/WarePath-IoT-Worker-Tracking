@@ -1,6 +1,7 @@
 import { previewInventoryImport, commitInventoryImport } from "../services/inventoryImport";
 import { isDbReady } from "../db";
 import { Router } from "express";
+import { adminOnly } from "./accounts";
 
 import {
   getInventory,
@@ -25,7 +26,7 @@ router.get("/stats", (_req, res) => {
 });
 
 // Put stock levels and shelves back to the original demo data.
-router.post("/reset-demo", async (_req, res) => {
+router.post("/reset-demo", adminOnly, async (_req, res) => {
   resetInventory();
   await saveInventory(getInventory());
   await logSystem("info", "api", "Demo inventory reset");
@@ -33,11 +34,11 @@ router.post("/reset-demo", async (_req, res) => {
   res.json({ message: "Demo inventory reset", stats: getStats() });
 });
 
-router.post("/import/preview", (req, res) => {
+router.post("/import/preview", adminOnly, (req, res) => {
   res.json({ ...previewInventoryImport(req.body?.rows), persistent: isDbReady() });
 });
 
-router.post("/import", async (req, res) => {
+router.post("/import", adminOnly, async (req, res) => {
   try {
     const result = await commitInventoryImport(req.body?.rows, req.body?.revision);
     if ("error" in result) { res.status(409).json(result); return; }
@@ -62,13 +63,14 @@ router.get("/:id", (req, res) => {
 });
 
 // Every movement of this item, newest first.
-router.get("/:id/history", async (req, res) => {
-  if (!getItem(req.params.id)) {
+router.get("/:id/history", adminOnly, async (req, res) => {
+  const id = req.params.id;
+  if (typeof id !== "string" || !getItem(id)) {
     res.status(404).json({ error: "Item not found" });
     return;
   }
   const limit = Math.min(Number(req.query.limit) || 50, 200);
-  res.json(await itemHistory(req.params.id, limit));
+  res.json(await itemHistory(id, limit));
 });
 
 router.post("/:id/collect", async (req, res) => {

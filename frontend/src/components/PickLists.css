@@ -268,6 +268,32 @@
   margin-top: 5px;
 }
 
+.pick-metrics.pick-route-metrics {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 0.75fr);
+}
+
+.pick-current-shelf span {
+  display: block;
+  margin-top: 4px;
+  color: #475569;
+  font-size: 12px;
+}
+
+.pick-map-summary .pick-metrics {
+  margin-bottom: 0;
+}
+
+@media (max-width: 700px) {
+  .pick-metrics.pick-route-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pick-current-shelf {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
 .pick-saved-head {
   align-items: center;
   margin-top: 22px;

@@ -20,6 +20,10 @@ constexpr char mqttUsername[] = "";
 constexpr char mqttPassword[] = "";
 #endif
 
+#ifndef WAREPATH_TRACKER_ID
+#define WAREPATH_TRACKER_ID "W001"
+#endif
+
 namespace {
 struct Zone {
   BLEUUID beacon;
@@ -32,7 +36,7 @@ const Zone zones[] = {
   {BLEUUID("803975e8-fdf2-4cd7-a78f-9e9fa18ee7b2"), 4, 1},
 };
 constexpr size_t zoneCount = sizeof(zones) / sizeof(zones[0]);
-constexpr char locationTopic[] = "warepath/workers/W001/location";
+constexpr char locationTopic[] = "warepath/workers/" WAREPATH_TRACKER_ID "/location";
 constexpr int noSignal = -127;
 constexpr int minimumSignal = -75;
 constexpr int minimumLead = 8;
@@ -94,7 +98,7 @@ bool brokerReady() {
   if (connectAttempted && now - lastConnectAttempt < retryMs) return false;
   connectAttempted = true;
   lastConnectAttempt = now;
-  const String clientId = "warepath-W001-" + WiFi.macAddress();
+  const String clientId = "warepath-" WAREPATH_TRACKER_ID "-" + WiFi.macAddress();
   if (!mqtt.connect(clientId.c_str(), mqttUsername, mqttPassword)) {
     Serial.printf("MQTT connection failed (%d)\n", mqtt.state());
     return false;

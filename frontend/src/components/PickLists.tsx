@@ -6,7 +6,7 @@ import {
 
 import "./PickLists.css";
 import { api } from "../services/api";
-import type { BenchmarkResult, PickList, WorkerMode } from "../services/api";
+import type { PickList, WorkerMode } from "../services/api";
 import type { WarehouseItem } from "../types";
 
 interface Props {
@@ -22,6 +22,29 @@ interface Props {
 const statusLabel = { pending: "Not started", in_progress: "In progress", done: "Done" };
 const MAX_STOPS = 12;
 
+export function PickListRouteSummary({ list }: { list: PickList }) {
+  const stop = list.stops.find((item) => item.status === "in_progress")
+    ?? list.stops.find((item) => item.status === "pending");
+
+  return (
+    <div className="pick-metrics pick-route-metrics">
+      <div>
+        <small>Total optimized distance</small>
+        <strong>{list.optimizedDistance} {list.optimizedDistance === 1 ? "step" : "steps"}</strong>
+      </div>
+      <div className="pick-current-shelf" role="status">
+        <small>{list.status === "in_progress" ? "Current destination" : "Next shelf"}</small>
+        <strong>{stop ? `Shelf ${stop.shelf}` : "All items picked"}</strong>
+        {stop && <span>{stop.itemName}</span>}
+      </div>
+      <div>
+        <small>Picked</small>
+        <strong>{list.progress.done} / {list.progress.total}</strong>
+      </div>
+    </div>
+  );
+}
+
 export default function PickLists({
   inventory, lists, focusedId, workerMode, onFocus, onWatch, onChanged,
 }: Props) {
@@ -29,7 +52,6 @@ export default function PickLists({
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [benchmark, setBenchmark] = useState<BenchmarkResult | null>(null);
   const catalog = new Map(inventory.map((item) => [item.id, item]));
   const query = search.trim().toLowerCase();
   const matches = inventory.filter((item) =>
@@ -175,20 +197,7 @@ export default function PickLists({
 
       <header className="pick-saved-head">
         <h2>Saved pick lists</h2>
-        <button className="pick-text-button" disabled={busy}
-          onClick={() => run(async () => setBenchmark(await api.getBenchmark(4, 300)))}>
-          Run benchmark
-        </button>
       </header>
-
-      {benchmark && (
-        <p className="benchmark-result">
-          Over {benchmark.runs} random lists of {benchmark.itemsPerList} items: listed order{" "}
-          <strong>{benchmark.averageListedDistance}</strong> steps, optimized{" "}
-          <strong>{benchmark.averageOptimizedDistance}</strong> steps — on average{" "}
-          <strong>{benchmark.averageSavedPercent}% shorter</strong> (best {benchmark.bestSavedPercent}%).
-        </p>
-      )}
 
       {error && <p className="pick-error" role="alert">{error}</p>}
 
@@ -208,24 +217,7 @@ export default function PickLists({
                 <span className={`pick-status ${list.status}`}>{statusLabel[list.status]}</span>
               </div>
 
-              <div className="pick-metrics">
-                <div>
-                  <small>Listed order</small>
-                  <strong>{list.naiveDistance} steps</strong>
-                </div>
-                <div>
-                  <small>Optimized</small>
-                  <strong>{list.optimizedDistance} steps</strong>
-                </div>
-                <div className="saved">
-                  <small>Saved</small>
-                  <strong>{list.savedPercent}%</strong>
-                </div>
-                <div>
-                  <small>Picked</small>
-                  <strong>{list.progress.done} / {list.progress.total}</strong>
-                </div>
-              </div>
+              <PickListRouteSummary list={list} />
 
               <ol className="pick-stops">
                 {list.stops.map((stop) => (

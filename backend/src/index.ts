@@ -10,6 +10,8 @@ import workerRoutes from "./routes/workers";
 import routingRoutes from "./routes/routing";
 import eventRoutes from "./routes/events";
 import pickListRoutes from "./routes/pickLists";
+import { accountFor, accountRoutes, adminOnly } from "./routes/accounts";
+import { getSession, sessionToken } from "./services/accounts";
 import { startMqttFeed } from "./services/mqttFeed";
 import { loadInventory, seedInventory } from "./services/persistence";
 import { layout } from "./data/warehouse";
@@ -25,7 +27,7 @@ const server = createServer(app);
 const PORT = Number(process.env.PORT) || 3000;
 const frontendOrigin = process.env.FRONTEND_URL || "http://localhost:5173";
 
-app.use(cors({ origin: frontendOrigin }));
+app.use(cors({ origin: frontendOrigin, credentials: true }));
 
 app.use(express.json());
 
@@ -45,10 +47,25 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+app.use("/api/auth", accountRoutes(frontendOrigin, (token) => {
+  io.in(`session:${token}`).disconnectSockets(true);
+}));
+app.use("/api", (req, res, next) => {
+  if (req.method !== "GET" && req.get("origin") !== frontendOrigin) {
+    res.status(403).json({ error: "Use the WarePath website to change warehouse data." });
+    return;
+  }
+  // The local Python simulator reads the map and inventory without an account.
+  const simulatorRead = workerMode === "simulator" && req.method === "GET"
+    && ["/inventory", "/routes/layout", "/routes/shelves"].includes(req.path);
+  if (simulatorRead || accountFor(req)) next();
+  else res.status(401).json({ error: "Sign in to access WarePath." });
+});
+
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/workers", workerRoutes);
 app.use("/api/routes", routingRoutes);
-app.use("/api/events", eventRoutes);
+app.use("/api/events", adminOnly, eventRoutes);
 app.use("/api/pick-lists", pickListRoutes);
 
 app.use((_req, res) => {
@@ -59,14 +76,25 @@ app.use((_req, res) => {
 
 // Socket.IO pushes live updates to the dashboard.
 const io = new Server(server, {
-  cors: { origin: frontendOrigin },
+  cors: { origin: frontendOrigin, credentials: true },
   allowRequest: (request, callback) => {
     const origin = request.headers.origin;
-    callback(null, origin === undefined || origin === frontendOrigin);
+    callback(null, (origin === undefined || origin === frontendOrigin)
+      && Boolean(getSession(sessionToken(request.headers.cookie))));
   },
 });
 
 io.on("connection", (socket) => {
+  const token = sessionToken(socket.request.headers.cookie);
+  const account = getSession(token);
+  if (!account) { socket.disconnect(true); return; }
+  socket.join(`session:${token}`);
+  if (account.role === "admin") socket.join("administration");
+  // Recheck persisted sessions so an expired or signed-out socket stops receiving updates.
+  const timer = setInterval(() => {
+    if (!getSession(token)) socket.disconnect(true);
+  }, 5_000);
+  socket.on("disconnect", () => clearInterval(timer));
   socket.emit("worker:location", getWorker());
 });
 
@@ -74,7 +102,7 @@ bus.on("worker", () => io.emit("worker:location", getWorker()));
 bus.on("inventory", () =>
   io.emit("inventory:update", { inventory: getInventory(), stats: getStats() })
 );
-bus.on("event", (event) => io.emit("event:new", event));
+bus.on("event", (event) => io.to("administration").emit("event:new", event));
 bus.on("picklist", () => io.emit("picklist:update", listPickLists()));
 
 async function main() {

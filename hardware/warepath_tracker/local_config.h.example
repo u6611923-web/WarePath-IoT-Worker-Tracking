@@ -3,6 +3,9 @@
 // Select Worker, BeaconA, or BeaconB, then upload to the corresponding board.
 constexpr Role deviceRole = Role::Worker;
 
+// Give each worker tracker its own ID and assign that ID in Administration.
+#define WAREPATH_TRACKER_ID "W001"
+
 // Fill these in on the worker board only. Use the broker computer's LAN address.
 constexpr char wifiSsid[] = "";
 constexpr char wifiPassword[] = "";

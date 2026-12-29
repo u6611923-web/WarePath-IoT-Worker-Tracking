@@ -19,7 +19,9 @@ import ItemList from "../components/ItemList";
 import LiveEvents from "../components/LiveEvents";
 import { Alerts, Analytics, PickLists, Settings } from "../components/WorkspaceViews";
 import ItemDetail from "../components/ItemDetail";
-import OptimizedPickLists from "../components/PickLists";
+import InventoryImport from "../components/InventoryImport";
+import type { Account } from "../services/api";
+import OptimizedPickLists, { PickListRouteSummary } from "../components/PickLists";
 
 
 import { api, subscribeToLive } from "../services/api";
@@ -63,7 +65,12 @@ function savePreference(key: string, value: number | string[]) {
   }
 }
 
-export default function Dashboard() {
+export default function Dashboard({ account, onSignOut, onAdministration }: {
+  account: Account;
+  onSignOut: () => void;
+  onAdministration?: () => void;
+}) {
+  const administration = account.role === "admin";
   const [view, setView] = useState<WorkspaceView>("Dashboard");
   const [pickList, setPickList] = useState<string[]>(() => {
     const saved = readPreference(PICK_LIST_KEY);
@@ -234,7 +241,7 @@ export default function Dashboard() {
       onPickLists: setPickLists,
     });
 
-    api.getEvents(15).then((history) => {
+    if (administration) api.getEvents(15).then((history) => {
       if (!subscribed) return;
       setEvents((current) => {
         const received = new Set(current.map((event) => event.id));
@@ -246,7 +253,7 @@ export default function Dashboard() {
       subscribed = false;
       unsubscribe();
     };
-  }, [workerMode]);
+  }, [workerMode, administration]);
 
   async function refreshPickLists() {
     try {
@@ -455,6 +462,14 @@ export default function Dashboard() {
     />
   );
 
+  const summaryList = focusedList ?? pickLists.find((list) => list.id === focusedListId);
+  const pickRoutePanel = summaryList && (
+    <section className="pick-card pick-map-summary" aria-label="Pick list route">
+      <div className="pick-card-head"><h3>Pick list #{summaryList.id}</h3></div>
+      <PickListRouteSummary list={summaryList} />
+    </section>
+  );
+
   const routePanel = (
     <div className="route-panel wp-route">
       <div className="route-icon">
@@ -519,6 +534,7 @@ export default function Dashboard() {
         workerMode={workerMode}
         view={view}
         onNavigate={setView}
+        administration={administration}
       />
 
       <main className="main-content">
@@ -526,7 +542,7 @@ export default function Dashboard() {
         <header className="wp-topbar">
           <div>
             <span className="wp-breadcrumb">
-              Workspace / {view}
+              {administration ? "Warehouse workspace" : "Floor worker"} / {view}
             </span>
             <h1>{view === "Dashboard"
               ? "Warehouse Overview"
@@ -534,6 +550,9 @@ export default function Dashboard() {
           </div>
 
           <div className="header-actions">
+            <span>{account.name}</span>
+            {onAdministration && <button className="secondary-button" onClick={onAdministration}>Administration</button>}
+            <button className="secondary-button" onClick={onSignOut}>Sign out</button>
             <div className={
               "header-status " + (connected ? "" : "offline")
             }>
@@ -685,10 +704,11 @@ export default function Dashboard() {
             <div className="wp-dashboard-grid">
 
               <div className="wp-map-stack">
+                {pickRoutePanel}
                 {mapPanel}
                 {routePanel}
 
-                {detailItem && (
+                {administration && detailItem && (
                   <ItemDetail item={detailItem} />
                 )}
               </div>
@@ -696,10 +716,10 @@ export default function Dashboard() {
               <div className="wp-side-stack">
                 {inventoryPanel}
 
-                <LiveEvents
+                {administration && <LiveEvents
                   events={events}
                   mode={workerMode}
-                />
+                />}
               </div>
 
             </div>
@@ -708,10 +728,12 @@ export default function Dashboard() {
         ) : (
           <div className="wp-single-view">
 
+            {administration && view === "Inventory" && <InventoryImport connected={connected} onImported={() => void loadDashboard()} />}
             {view !== "Warehouse Map" && inventoryPanel}
+            {view === "Warehouse Map" && pickRoutePanel}
             {view !== "Inventory" && mapPanel}
 
-            {detailItem && (
+            {administration && detailItem && (
               <ItemDetail item={detailItem} />
             )}
 

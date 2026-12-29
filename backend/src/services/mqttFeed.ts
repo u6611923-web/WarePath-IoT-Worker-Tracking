@@ -2,12 +2,13 @@ import { connect } from "mqtt";
 import { workerMode } from "../config";
 import type { EventSource } from "../types";
 import {
-  applyItemMove, applyPick, getWorkerPosition, updateWorkerLocation,
+  applyItemMove, applyPick, getWorkerPosition, isValidCell, updateWorkerLocation,
 } from "./warehouseService";
 import {
   logSystem, recordItemMoved, recordPick, recordWorkerMoved, touchWorker,
 } from "./persistence";
 import { onItemPicked } from "./pickListService";
+import { recordTrackerLocation } from "./accounts";
 import { bus, emitEvent, emitInventory, emitWorker } from "./realtime";
 
 // MQTT topics (the same for the Python simulator and the ESP32):
@@ -38,7 +39,8 @@ function parseObject(raw: string): Record<string, unknown> | null {
 }
 
 async function handleLocation(workerId: string, raw: string) {
-  if (workerId !== KNOWN_WORKER) {
+  const physicalTracker = workerMode === "physical" && /^W\d{3}$/.test(workerId);
+  if (workerId !== KNOWN_WORKER && !physicalTracker) {
     await logSystem("warn", "mqtt", `Ignored location for unknown worker "${workerId}"`);
     return;
   }
@@ -49,6 +51,11 @@ async function handleLocation(workerId: string, raw: string) {
     await logSystem("warn", "mqtt", `Rejected malformed location message: ${raw.slice(0, 80)}`);
     return;
   }
+
+  if (physicalTracker && payload.source !== "simulator" && isValidCell({ x, y })) {
+    recordTrackerLocation(workerId, { x, y });
+  }
+  if (workerId !== KNOWN_WORKER) return;
 
   const previous = getWorkerPosition();
   const result = updateWorkerLocation({ x, y });

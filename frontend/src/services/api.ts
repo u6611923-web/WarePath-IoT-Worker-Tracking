@@ -10,6 +10,32 @@ const API_URL =
   import.meta.env.VITE_API_URL ||
   "http://localhost:3000/api";
 
+export interface Account {
+  id: number;
+  name: string;
+  email: string;
+  role: "admin" | "worker";
+}
+
+export interface Administration {
+  workers: {
+    id: number;
+    name: string;
+    email: string;
+    trackerId: string | null;
+    signedIn: boolean;
+    lastLocationAt: string | null;
+  }[];
+  activity: {
+    id: number;
+    workerName: string | null;
+    trackerId: string;
+    x: number;
+    y: number;
+    reportedAt: string;
+  }[];
+}
+
 export interface InventoryImportItem {
   id: string;
   name: string;
@@ -125,7 +151,7 @@ export interface LiveHandlers {
 // Live updates pushed by the backend over Socket.IO (no page refresh needed).
 export function subscribeToLive({ onWorker, onInventory, onEvent, onPickLists }: LiveHandlers) {
   const server = new URL(API_URL, window.location.href).origin;
-  const socket = io(server, { autoConnect: false });
+  const socket = io(server, { autoConnect: false, withCredentials: true });
   socket.on("worker:location", onWorker);
   socket.on("inventory:update", onInventory);
   socket.on("event:new", onEvent);
@@ -147,7 +173,7 @@ async function request<T>(
 ): Promise<T> {
   const response = await fetch(
     `${API_URL}${endpoint}`,
-    options
+    { ...options, credentials: "include" }
   );
 
   if (!response.ok) {
@@ -163,6 +189,34 @@ async function request<T>(
 }
 
 export const api = {
+  session() {
+    return request<{ account: Account | null }>("/auth/me");
+  },
+
+  signIn(email: string, password: string) {
+    return accountRequest("/auth/login", "POST", { email, password });
+  },
+
+  register(name: string, email: string, password: string) {
+    return accountRequest("/auth/register", "POST", { name, email, password });
+  },
+
+  signOut() {
+    return request<{ account: null }>("/auth/logout", { method: "POST" });
+  },
+
+  administration() {
+    return request<Administration>("/auth/admin");
+  },
+
+  assignTracker(id: number, trackerId: string | null) {
+    return request<Administration>(`/auth/admin/workers/${id}/tracker`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trackerId }),
+    });
+  },
+
   previewInventoryImport(rows: unknown[][]) {
     return request<InventoryImportPreview>("/inventory/import/preview", {
       method: "POST",
@@ -265,3 +319,11 @@ export const api = {
     }>("/health");
   },
 };
+
+function accountRequest(endpoint: string, method: "POST", body: object) {
+  return request<{ account: Account }>(endpoint, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
