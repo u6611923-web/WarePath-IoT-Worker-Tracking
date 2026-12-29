@@ -38,6 +38,12 @@ Simulator options: `--speed 0.5` (seconds per step), `--picks 5` (stop after 5 p
 Modes (`WAREPATH_MODE`): `simulation` (default, built-in demo, no MQTT), `simulator`
 (Python simulator over MQTT), `physical` (ESP32 over MQTT).
 
+Simulator mode uses the [WEPAStacks warehouse layout and starting pallet counts](https://github.com/malerinc/slapstack#wepastacks)
+by default. The source gives counts per SKU, so WarePath assigns representative reachable pickup bays.
+Set `WAREPATH_LAYOUT=demo` to use the original 7×9 map with the Python simulator. The built-in demo
+and ESP32 mode use the 7×9 map by default. If your simulator backend runs on a different port,
+pass its URL with `--api`, for example `--api http://127.0.0.1:3001`.
+
 The database is optional: without it the backend still runs, but nothing is saved.
 Backend settings: `DATABASE_URL` (default `postgres://warepath:warepath@127.0.0.1:5433/warepath`,
 port 5433 because the Docker database is published there) and `MQTT_BROKER_URL`.
@@ -70,7 +76,7 @@ In plain `simulation` mode (no MQTT) select each item and press Collect Item ins
 
 | Topic | Message |
 |---|---|
-| `warepath/workers/W001/location` | `{"x":3,"y":4}` (whole numbers, x 0..6, y 0..8, not a shelf cell) |
+| `warepath/workers/W001/location` | `{"x":3,"y":4}` (whole-number coordinates on a walkable cell of the active layout) |
 | `warepath/items/001/event` | `{"type":"picked"}` (worker must be at the shelf) or `{"type":"moved","toShelf":"B4"}` |
 
 | `warepath/workers/W001/tasks` | Backend -> device (retained): `{"listId":3,"stops":[{"itemId":"001","shelf":"A1","x":2,"y":1}]}`, or `{"listId":null,"stops":[]}` when there is nothing to do |

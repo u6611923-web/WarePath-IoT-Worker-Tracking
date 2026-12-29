@@ -152,6 +152,10 @@ export const api = {
     return request<Shelf[]>("/routes/shelves");
   },
 
+  getLayout() {
+    return request<{ cells: number[][] | null; start: Point }>("/routes/layout");
+  },
+
   getRoute(itemId: string) {
     return request<RouteResult>(
       `/routes/${encodeURIComponent(itemId)}`

@@ -398,6 +398,10 @@ export async function loadPickLists(): Promise<void> {
     }
   }
   memoryId = Math.max(0, ...lists.map((list) => list.id));
+  // Lists from another warehouse layout may contain SKUs outside the active inventory.
+  for (let index = lists.length - 1; index >= 0; index--) {
+    if (lists[index].tasks.some((task) => !getItem(task.itemId))) lists.splice(index, 1);
+  }
 }
 
 // Keep the dashboard route fresh while a list is being picked.

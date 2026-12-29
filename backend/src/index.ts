@@ -11,11 +11,12 @@ import routingRoutes from "./routes/routing";
 import eventRoutes from "./routes/events";
 import pickListRoutes from "./routes/pickLists";
 import { startMqttFeed } from "./services/mqttFeed";
-import { loadInventory } from "./services/persistence";
+import { loadInventory, seedInventory } from "./services/persistence";
+import { layout } from "./data/warehouse";
 import { listPickLists, loadPickLists } from "./services/pickListService";
 import { bus } from "./services/realtime";
 import {
-  getInventory, getStats, getWorker, setInventory,
+  getInventory, getShelves, getStats, getWorker, setInventory,
 } from "./services/warehouseService";
 
 const app = express();
@@ -79,6 +80,9 @@ bus.on("picklist", () => io.emit("picklist:update", listPickLists()));
 async function main() {
   // Stock levels survive restarts when the database is available.
   if (await initDb()) {
+    if (layout && !await seedInventory(getInventory(), getShelves())) {
+      throw new Error("Could not initialize the WEPA snapshot in PostgreSQL.");
+    }
     const saved = await loadInventory();
     if (saved) setInventory(saved);
     await loadPickLists();

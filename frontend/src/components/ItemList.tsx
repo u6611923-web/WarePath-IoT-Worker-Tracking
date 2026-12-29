@@ -6,12 +6,14 @@ interface Props {
   items: WarehouseItem[];
   selectedItem: WarehouseItem | null;
   onSelect: (item: WarehouseItem) => void;
+  demoNames?: boolean;
 }
 
 export default function ItemList({
   items,
   selectedItem,
   onSelect,
+  demoNames = false,
 }: Props) {
   const [search, setSearch] = useState("");
 
@@ -27,6 +29,8 @@ export default function ItemList({
         <h2>Inventory</h2>
         <span>{items.length} products</span>
       </div>
+
+      {demoNames && <p className="empty-message">Product names are demo labels for the published SKU numbers.</p>}
 
       <div className="search-box">
         <Search size={18} />
@@ -52,6 +56,7 @@ export default function ItemList({
 
             <div className="item-info">
               <h3>{item.name}</h3>
+              <p>SKU {item.id}</p>
 
               <p>
                 <MapPin size={13} />

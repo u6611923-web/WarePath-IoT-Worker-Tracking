@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { isDbReady, query, transaction } from "../db";
-import type { EventSource, EventType, Point, WarehouseEvent, WarehouseItem } from "../types";
+import type { EventSource, EventType, Point, Shelf, WarehouseEvent, WarehouseItem } from "../types";
 
 // Everything that reads or writes the database lives here.
 // Each function also works when the database is down (it just skips the saving).
@@ -130,6 +130,24 @@ export async function loadInventory(): Promise<WarehouseItem[] | null> {
     quantity: row.quantity, status: row.status,
     lastSeenAt: new Date(row.last_seen_at).toISOString(),
   }));
+}
+
+export function seedInventory(inventory: WarehouseItem[], shelves: Shelf[]) {
+  return transaction(async (client) => {
+    for (const shelf of shelves) {
+      await client.query(
+        "INSERT INTO shelves (id, x, y) VALUES ($1,$2,$3) ON CONFLICT (id) DO NOTHING",
+        [shelf.id, shelf.x, shelf.y],
+      );
+    }
+    for (const item of inventory) {
+      await client.query(
+        `INSERT INTO items (id, name, shelf_id, quantity, status)
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
+        [item.id, item.name, item.shelf, item.quantity, item.status],
+      );
+    }
+  });
 }
 
 export async function logSystem(level: "info" | "warn" | "error", source: string, message: string) {

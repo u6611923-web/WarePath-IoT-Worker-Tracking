@@ -1,9 +1,10 @@
 import { useState } from "react";
 import {
   CheckCircle2, Circle, ClipboardList, Dices, Footprints, Map as MapIcon,
-  Play, Sparkles, Trash2,
+  Check, Play, Plus, Search, Sparkles, Trash2, X,
 } from "lucide-react";
 
+import "./PickLists.css";
 import { api } from "../services/api";
 import type { BenchmarkResult, PickList, WorkerMode } from "../services/api";
 import type { WarehouseItem } from "../types";
@@ -19,14 +20,22 @@ interface Props {
 }
 
 const statusLabel = { pending: "Not started", in_progress: "In progress", done: "Done" };
+const MAX_STOPS = 12;
 
 export default function PickLists({
   inventory, lists, focusedId, workerMode, onFocus, onWatch, onChanged,
 }: Props) {
   const [chosen, setChosen] = useState<string[]>([]); // in the order they were clicked
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [benchmark, setBenchmark] = useState<BenchmarkResult | null>(null);
+  const catalog = new Map(inventory.map((item) => [item.id, item]));
+  const query = search.trim().toLowerCase();
+  const matches = inventory.filter((item) =>
+    `${item.name} ${item.id} ${item.shelf}`.toLowerCase().includes(query)
+  );
+  const canCreate = chosen.length > 0 && chosen.every((id) => (catalog.get(id)?.quantity ?? 0) > 0);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -43,7 +52,8 @@ export default function PickLists({
 
   const toggle = (id: string) =>
     setChosen((previous) =>
-      previous.includes(id) ? previous.filter((other) => other !== id) : [...previous, id]
+      previous.includes(id) ? previous.filter((other) => other !== id)
+        : previous.length < MAX_STOPS ? [...previous, id] : previous
     );
 
   const randomList = () => {
@@ -66,55 +76,110 @@ export default function PickLists({
 
   return (
     <div className="pick-lists">
-      <div className="section-heading">
-        <h2>Optimized Pick Lists</h2>
-        <span className="live-badge">Route optimization</span>
-      </div>
+      <div className="pick-builder">
+        <section className="pick-catalog" aria-labelledby="pick-catalog-title">
+          <header className="pick-panel-head">
+            <div>
+              <h2 id="pick-catalog-title">Choose items</h2>
+              <p>Add items in the customer’s order to compare routes.</p>
+            </div>
+            <span className="pick-count">{matches.length} products</span>
+          </header>
 
-      <p className="pick-hint">
-        Click items in the order a customer ordered them. WarePath finds the order that
-        needs the least walking.
-      </p>
+          <label className="pick-search">
+            <Search size={18} aria-hidden="true" />
+            <input aria-label="Search inventory for pick list" placeholder="Search name, SKU, or shelf"
+              value={search} onChange={(event) => setSearch(event.target.value)} />
+            {search && <button type="button" className="pick-icon-button" aria-label="Clear search" onClick={() => setSearch("")}>
+              <X size={16} />
+            </button>}
+          </label>
 
-      <div className="pick-chips">
-        {inventory.map((item) => {
-          const position = chosen.indexOf(item.id);
-          return (
-            <button
-              key={item.id}
-              className={`pick-chip ${position >= 0 ? "chosen" : ""}`}
-              disabled={item.quantity === 0 || busy}
-              onClick={() => toggle(item.id)}
-              title={item.quantity === 0 ? "Out of stock" : `Shelf ${item.shelf}`}
-            >
-              {position >= 0 && <b>{position + 1}</b>}
-              {item.name} <small>{item.shelf}</small>
+          <div className="pick-results" aria-label="Inventory search results">
+            {matches.map((item) => {
+              const selected = chosen.includes(item.id);
+              return (
+                <button key={item.id} className={`pick-product ${selected ? "chosen" : ""}`}
+                  aria-pressed={selected}
+                  disabled={busy || (!selected && (item.quantity === 0 || chosen.length >= MAX_STOPS))}
+                  onClick={() => toggle(item.id)}>
+                  <span className="pick-product-name">
+                    <strong>{item.name}</strong>
+                    <small>{item.id} · Shelf {item.shelf}</small>
+                  </span>
+                  <span className={`pick-stock ${item.quantity === 0 ? "unavailable" : ""}`}>
+                    {item.quantity > 0 ? `${item.quantity} in stock` : "Out of stock"}
+                  </span>
+                  <span className="pick-product-control" aria-hidden="true">
+                    {selected ? <Check size={16} /> : <Plus size={16} />}
+                  </span>
+                </button>
+              );
+            })}
+            {matches.length === 0 && <p className="pick-no-results">No items match your search.</p>}
+          </div>
+        </section>
+
+        <section className="pick-queue" aria-labelledby="pick-queue-title">
+          <header className="pick-panel-head">
+            <div>
+              <h2 id="pick-queue-title">Your pick list</h2>
+              <p>Items in the current selection order</p>
+            </div>
+            <span className="pick-count" aria-live="polite">{chosen.length} / {MAX_STOPS}</span>
+          </header>
+          <div className="pick-queue-body">
+            {chosen.length === 0 ? (
+              <div className="pick-queue-empty">
+                <ClipboardList size={24} aria-hidden="true" />
+                <p>Select items to build your list.</p>
+              </div>
+            ) : (
+              <ol className="pick-queue-items">
+                {chosen.map((id, index) => {
+                  const item = catalog.get(id);
+                  return (
+                    <li key={id}>
+                      <span className="pick-position">{index + 1}</span>
+                      <span className="pick-product-name">
+                        <strong>{item?.name ?? id}</strong>
+                        <small>{item?.quantity ? `Shelf ${item.shelf}` : "Unavailable"}</small>
+                      </span>
+                      <button type="button" className="pick-icon-button"
+                        aria-label={`Remove ${item?.name ?? id} from pick list`} disabled={busy} onClick={() => toggle(id)}>
+                        <X size={16} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
+          <div className="pick-queue-actions">
+            <button className="primary-button" disabled={!canCreate || busy} onClick={create}>
+              <Sparkles size={18} />
+              Create optimized list
             </button>
-          );
-        })}
+            <div className="pick-queue-tools">
+              <button className="pick-text-button" disabled={busy || !inventory.some((item) => item.quantity > 0)} onClick={randomList}>
+                <Dices size={16} />
+                Random 4 items
+              </button>
+              <button className="pick-text-button" disabled={chosen.length === 0 || busy} onClick={() => setChosen([])}>
+                Clear list
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <div className="pick-actions">
-        <button className="primary-button" disabled={chosen.length === 0 || busy} onClick={create}>
-          <Sparkles size={18} />
-          Create optimized list
-        </button>
-        <button className="secondary-button" disabled={busy} onClick={randomList}>
-          <Dices size={18} />
-          Random 4 items
-        </button>
-        <button className="secondary-button" disabled={chosen.length === 0 || busy} onClick={() => setChosen([])}>
-          Clear
-        </button>
-        <button
-          className="secondary-button"
-          disabled={busy}
-          onClick={() => run(async () => setBenchmark(await api.getBenchmark(4, 300)))}
-          title="Average distance saved over 300 random lists of 4 items"
-        >
+      <header className="pick-saved-head">
+        <h2>Saved pick lists</h2>
+        <button className="pick-text-button" disabled={busy}
+          onClick={() => run(async () => setBenchmark(await api.getBenchmark(4, 300)))}>
           Run benchmark
         </button>
-      </div>
+      </header>
 
       {benchmark && (
         <p className="benchmark-result">
@@ -125,7 +190,7 @@ export default function PickLists({
         </p>
       )}
 
-      {error && <p className="pick-error">{error}</p>}
+      {error && <p className="pick-error" role="alert">{error}</p>}
 
       {lists.length === 0 ? (
         <p className="pick-empty">

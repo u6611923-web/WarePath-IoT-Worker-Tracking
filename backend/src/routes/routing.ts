@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { layout, startPosition } from "../data/warehouse";
 
 import {
   calculateRoute,
@@ -10,6 +11,10 @@ const router = Router();
 
 router.get("/shelves", (_req, res) => {
   res.json(getShelves());
+});
+
+router.get("/layout", (_req, res) => {
+  res.json({ cells: layout, start: startPosition });
 });
 
 router.get("/:itemId", (req, res) => {

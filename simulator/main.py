@@ -50,9 +50,11 @@ def access_cell(shelf: str) -> tuple[int, int]:
     return (x + 1, y) if shelf.startswith("A") else (x - 1, y)
 
 
-def shortest_path(start, goal):
+def shortest_path(start, goal, layout=None):
     """Breadth-first search on the grid, avoiding shelves."""
-    blocked = set(SHELVES.values())
+    width, height = (len(layout[0]), len(layout)) if layout else (GRID_W, GRID_H)
+    blocked = (set(SHELVES.values()) if not layout else
+               {(x, y) for y, row in enumerate(layout) for x, value in enumerate(row) if value >= -1})
     queue, came_from = deque([start]), {start: None}
     while queue:
         cell = queue.popleft()
@@ -64,7 +66,7 @@ def shortest_path(start, goal):
             return path[::-1]
         x, y = cell
         for nxt in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-            if (0 <= nxt[0] < GRID_W and 0 <= nxt[1] < GRID_H
+            if (0 <= nxt[0] < width and 0 <= nxt[1] < height
                     and nxt not in blocked and nxt not in came_from):
                 came_from[nxt] = cell
                 queue.append(nxt)
@@ -76,11 +78,24 @@ class Simulator:
         self.args = args
         self.rng = random.Random(args.seed)
         self.position = START
-        self.stops: list[str] = []          # item ids still to pick from the current pick list
+        self.stops: list[tuple[str, str]] = []
         self.list_id = None
         self.lock = threading.Lock()
         self.announced_waiting = False
         self.announced_empty = False
+        self.layout = None
+        self.pickup_cells = {}
+        try:
+            with urllib.request.urlopen(args.api.rstrip("/") + "/api/routes/layout", timeout=2) as response:
+                data = json.load(response)
+            if data["cells"]:
+                with urllib.request.urlopen(args.api.rstrip("/") + "/api/routes/shelves", timeout=2) as response:
+                    self.pickup_cells = {shelf["id"]: (shelf["access"]["x"], shelf["access"]["y"])
+                                         for shelf in json.load(response)}
+                self.layout = data["cells"]
+                self.position = data["start"]["x"], data["start"]["y"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
         host, port = self.parse_broker(args.broker)
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="warepath-simulator")
         self.client.on_connect = self.on_connect
@@ -99,22 +114,25 @@ class Simulator:
         """A pick list (or an empty list = nothing to do) from the backend."""
         try:
             data = json.loads(message.payload.decode("utf-8"))
-            stops = [stop["itemId"] for stop in data.get("stops", []) if stop.get("itemId") in ITEMS]
+            stops = [(stop["itemId"], stop["shelf"]) for stop in data.get("stops", [])
+                     if isinstance(stop.get("itemId"), str)
+                     and stop.get("shelf") in (self.pickup_cells if self.layout else SHELVES)]
         except (ValueError, KeyError, AttributeError):
             return
         with self.lock:
             self.list_id = data.get("listId")
             self.stops = stops
         if stops:
-            print(f"\n[pick list #{self.list_id}] received stops: {', '.join(stops)}")
+            print(f"\n[pick list #{self.list_id}] received stops: {', '.join(item for item, _ in stops)}")
 
     def fetch_stock(self):
         """Current stock per item id from the backend API, or None if it cannot be reached."""
         try:
             url = self.args.api.rstrip("/") + "/api/inventory"
             with urllib.request.urlopen(url, timeout=2) as response:
-                return {item["id"]: item["quantity"] for item in json.load(response)}
-        except Exception:
+                return [(item["id"], item["shelf"]) for item in json.load(response)
+                        if item["quantity"] > 0 and item["shelf"] in (self.pickup_cells if self.layout else SHELVES)]
+        except (OSError, ValueError, KeyError, TypeError):
             return None
 
     def next_item(self):
@@ -129,7 +147,7 @@ class Simulator:
                 self.announced_waiting = True
             return None
         stock = self.fetch_stock()
-        choices = [i for i in ITEMS if stock is None or stock.get(i, 0) > 0]
+        choices = (list(ITEMS.items()) if not self.layout else []) if stock is None else stock
         if not choices:
             if not self.announced_empty:
                 print("Everything is out of stock. Restock with:  curl -X POST localhost:3000/api/inventory/reset-demo")
@@ -182,22 +200,24 @@ class Simulator:
         self.publish_location(self.position)
         picks = 0
         while self.args.picks == 0 or picks < self.args.picks:
-            item = self.next_item()
-            if item is None:
+            stop = self.next_item()
+            if stop is None:
                 time.sleep(1.0)
                 continue
-            goal = access_cell(ITEMS[item])
-            print(f"\nNext: item {item} on shelf {ITEMS[item]}, walking to {goal}")
-            for cell in shortest_path(self.position, goal)[1:]:
+            item, shelf = stop
+            goal = self.pickup_cells[shelf] if self.layout else access_cell(shelf)
+            print(f"\nNext: item {item} on shelf {shelf}, walking to {goal}")
+            for cell in shortest_path(self.position, goal, self.layout)[1:]:
                 time.sleep(self.args.speed)
                 self.position = cell
                 self.publish_location(cell)
-                self.maybe_send_bad_data()
+                if not self.layout:
+                    self.maybe_send_bad_data()
             time.sleep(self.args.pick_delay)
             self.publish_pick(item)
             with self.lock:
-                if item in self.stops:
-                    self.stops.remove(item)
+                if stop in self.stops:
+                    self.stops.remove(stop)
             picks += 1
         print(f"\nDone: {picks} picks.")
 

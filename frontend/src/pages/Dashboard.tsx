@@ -81,6 +81,7 @@ export default function Dashboard() {
 
   const [shelves, setShelves] =
     useState<Shelf[]>([]);
+  const [layout, setLayout] = useState<number[][] | null>(null);
 
   const [selectedItem, setSelectedItem] =
     useState<WarehouseItem | null>(null);
@@ -133,12 +134,14 @@ export default function Dashboard() {
         statsData,
         workerData,
         shelfData,
+        layoutData,
         pickListData,
       ] = await Promise.all([
         api.getInventory(),
         api.getStats(),
         api.getWorker(),
         api.getShelves(),
+        api.getLayout(),
         api.getPickLists(),
       ]);
 
@@ -150,6 +153,7 @@ export default function Dashboard() {
         setWorkerPosition(workerData.position);
       }
       setShelves(shelfData);
+      setLayout(layoutData.cells);
       setPickLists(pickListData);
 
       setSelectedItem(null);
@@ -424,31 +428,111 @@ export default function Dashboard() {
     },
   ];
 
+  const inventoryPanel = (
+    <ItemList
+      demoNames={layout !== null}
+      items={inventory}
+      selectedItem={selectedItem}
+      onSelect={selectItem}
+    />
+  );
+
+  const mapPanel = (
+    <WarehouseMap
+      layout={layout}
+      shelves={shelves}
+      stops={mapStops}
+      selectedShelf={selectedItem?.shelf ?? null}
+      path={mapPath}
+      workerPosition={workerPosition}
+      workerMode={workerMode}
+    />
+  );
+
+  const routePanel = (
+    <div className="route-panel wp-route">
+      <div className="route-icon">
+        <Route size={24} />
+      </div>
+
+      <div className="route-info">
+        <h2>Route Optimization</h2>
+
+        {selectedItem ? (
+          <>
+            <p>
+              <MapPin size={16} />
+              {selectedItem.name} — Shelf {selectedItem.shelf}
+            </p>
+            <p>
+              Algorithm: {route?.algorithm ?? "Dijkstra"}
+            </p>
+            <p>
+              Distance: {route
+                ? route.distance + " grid units"
+                : "Unavailable"}
+            </p>
+          </>
+        ) : (
+          <p>Select an inventory item to calculate a route.</p>
+        )}
+
+        {routeMessage && (
+          <p className="route-message">{routeMessage}</p>
+        )}
+      </div>
+
+      <div className="route-actions">
+        <button
+          className="primary-button"
+          disabled={!route || busy || !connected}
+          onClick={collectItem}
+        >
+          <CheckCircle size={17} />
+          {busy ? "Processing..." : "Collect Item"}
+        </button>
+
+        <button
+          className="secondary-button"
+          disabled={busy || !connected}
+          onClick={resetWorker}
+        >
+          <RotateCcw size={17} />
+          {workerMode !== "simulation"
+            ? "Clear Route"
+            : "Reset Worker"}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="app-layout">
-      <Sidebar workerMode={workerMode} view={view} onNavigate={setView} />
+    <div className="app-layout wp-modern">
+
+      <Sidebar
+        workerMode={workerMode}
+        view={view}
+        onNavigate={setView}
+      />
 
       <main className="main-content">
-        <header className="dashboard-header">
-          <div>
-            <p className="eyebrow">
-              WAREHOUSE MANAGEMENT
-            </p>
 
-            <h1>{view}</h1>
+        <header className="wp-topbar">
+          <div>
+            <span className="wp-breadcrumb">
+              Workspace / {view}
+            </span>
+            <h1>{view === "Dashboard"
+              ? "Warehouse Overview"
+              : view}</h1>
           </div>
 
           <div className="header-actions">
-            <div
-              className={`header-status ${
-                connected ? "" : "offline"
-              }`}
-            >
+            <div className={
+              "header-status " + (connected ? "" : "offline")
+            }>
               <span className="status-dot" />
-
-              {connected
-                ? "Backend Connected"
-                : "Backend Offline"}
+              {connected ? "Connected" : "Backend Offline"}
             </div>
 
             <button
@@ -462,25 +546,54 @@ export default function Dashboard() {
           </div>
         </header>
 
+        {view === "Dashboard" && (
+          <section className="wp-hero">
+            <div className="wp-hero-content">
+              <h2>Warehouse Operations</h2>
+              <p>
+                Manage inventory, monitor worker locations
+                and optimize warehouse routes.
+              </p>
+
+              <button
+                className="wp-hero-button"
+                onClick={() => setView("Warehouse Map")}
+              >
+                <MapPin size={17} />
+                View Warehouse Map
+              </button>
+            </div>
+
+            <div className="wp-hero-art" aria-hidden="true">
+              <Boxes size={118} strokeWidth={0.8} />
+            </div>
+          </section>
+        )}
+
         {error && (
           <div className="error-banner">
             <AlertTriangle size={20} />
             <div>
-              <strong>Something went wrong</strong>
+              <strong>Connection or operation issue</strong>
               <p>{error}</p>
             </div>
           </div>
         )}
 
         {view === "Settings" ? (
-          <Settings threshold={threshold} onSave={(value) => {
-            setThreshold(value);
-            return savePreference(THRESHOLD_KEY, value);
-          }} />
+          <Settings
+            threshold={threshold}
+            onSave={(value) => {
+              setThreshold(value);
+              return savePreference(THRESHOLD_KEY, value);
+            }}
+          />
+
         ) : loading ? (
           <div className="loading-panel">
             Loading warehouse data...
           </div>
+
         ) : view === "Pick Lists" ? (
           <>
             <OptimizedPickLists
@@ -492,141 +605,103 @@ export default function Dashboard() {
               onWatch={() => setView("Dashboard")}
               onChanged={refreshPickLists}
             />
+
             <PickLists
               inventory={inventory}
               pickList={pickList}
               canRoute={connected && !busy && workerPosition !== null}
-              onAdd={(id) => setPickList((items) => items.includes(id) ? items : [...items, id])}
-              onRemove={(id) => setPickList((items) => items.filter((itemId) => itemId !== id))}
+              onAdd={(id) =>
+                setPickList((items) =>
+                  items.includes(id) ? items : [...items, id]
+                )
+              }
+              onRemove={(id) =>
+                setPickList((items) =>
+                  items.filter((itemId) => itemId !== id)
+                )
+              }
               onRoute={(item) => {
                 setView("Dashboard");
                 void selectItem(item);
               }}
             />
           </>
+
         ) : view === "Alerts" ? (
-          <Alerts inventory={inventory} threshold={threshold} />
+          <Alerts
+            inventory={inventory}
+            threshold={threshold}
+          />
+
         ) : view === "Analytics" ? (
-          <Analytics inventory={inventory} events={events} />
-        ) : (
+          <Analytics
+            inventory={inventory}
+            events={events}
+          />
+
+        ) : view === "Dashboard" ? (
           <>
-            <div className="stats-grid" hidden={view !== "Dashboard"}>
+
+            <div className="wp-metrics">
               {statCards.map(
                 ({ label, value, icon: Icon, color }) => (
-                  <div
-                    className="stat-card"
-                    key={label}
-                  >
-                    <div
-                      className={`stat-icon ${color}`}
-                    >
-                      <Icon size={24} />
+                  <div className="stat-card" key={label}>
+                    <div className="wp-metric-top">
+                      <p>{label}</p>
+                      <div className={"stat-icon " + color}>
+                        <Icon size={22} />
+                      </div>
                     </div>
 
-                    <div>
-                      <p>{label}</p>
-                      <h2>{value}</h2>
-                    </div>
+                    <h2>{connected ? value : "—"}</h2>
+
+                    <small className="wp-metric-caption">
+                      {connected
+                        ? "Warehouse statistics"
+                        : "Data unavailable"}
+                    </small>
                   </div>
                 )
               )}
             </div>
 
-            <div className={`dashboard-grid ${view === "Dashboard" ? "" : "single-panel"}`}>
-              {view !== "Warehouse Map" && <ItemList
-                items={inventory}
-                selectedItem={selectedItem}
-                onSelect={selectItem}
-              />}
+            <div className="wp-dashboard-grid">
 
-              <div className="map-column">
-                {view !== "Inventory" && <WarehouseMap
-                  shelves={shelves}
-                  stops={mapStops}
-                  selectedShelf={
-                    selectedItem?.shelf ?? null
-                  }
-                  path={mapPath}
-                  workerPosition={workerPosition}
-                  workerMode={workerMode}
-                />}
+              <div className="wp-map-stack">
+                {mapPanel}
+                {routePanel}
 
-                {detailItem && <ItemDetail item={detailItem} />}
-              </div>
-            </div>
-
-            <div className="route-panel">
-              <div className="route-icon">
-                <Route size={28} />
-              </div>
-
-              <div className="route-info">
-                <h2>Route Optimization</h2>
-
-                {selectedItem ? (
-                  <>
-                    <p>
-                      <MapPin size={16} />
-
-                      {selectedItem.name} — Shelf{" "}
-                      {selectedItem.shelf}
-                    </p>
-
-                    <p>
-                      Algorithm:{" "}
-                      {route?.algorithm ?? "Dijkstra"}
-                      {" | "}
-                      Distance:{" "}
-                      {route
-                        ? `${route.distance} grid units`
-                        : "Unavailable"}
-                    </p>
-                  </>
-                ) : (
-                  <p>
-                    Select an inventory item to
-                    calculate a route.
-                  </p>
-                )}
-
-                {routeMessage && (
-                  <p className="route-message">
-                    {routeMessage}
-                  </p>
+                {detailItem && (
+                  <ItemDetail item={detailItem} />
                 )}
               </div>
 
-              <div className="route-actions">
-                <button
-                  className="primary-button"
-                  disabled={
-                    !route ||
-                    busy ||
-                    !connected
-                  }
-                  onClick={collectItem}
-                >
-                  <CheckCircle size={18} />
+              <div className="wp-side-stack">
+                {inventoryPanel}
 
-                  {busy
-                    ? "Processing..."
-                    : "Collect Item"}
-                </button>
-
-                <button
-                  className="secondary-button"
-                  disabled={busy || !connected}
-                  onClick={resetWorker}
-                >
-                  <RotateCcw size={18} />
-                  {workerMode !== "simulation" ? "Clear Route" : "Reset Worker"}
-                </button>
+                <LiveEvents
+                  events={events}
+                  mode={workerMode}
+                />
               </div>
-            </div>
 
-            {view === "Dashboard" && <LiveEvents events={events} mode={workerMode} />}
+            </div>
           </>
+
+        ) : (
+          <div className="wp-single-view">
+
+            {view !== "Warehouse Map" && inventoryPanel}
+            {view !== "Inventory" && mapPanel}
+
+            {detailItem && (
+              <ItemDetail item={detailItem} />
+            )}
+
+            {routePanel}
+          </div>
         )}
+
       </main>
     </div>
   );

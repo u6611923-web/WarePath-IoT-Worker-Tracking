@@ -51,6 +51,10 @@ export default function ItemDetail({ item }: { item: WarehouseItem }) {
 
       <div className="last-known">
         <div>
+          <small>SKU</small>
+          <strong>{item.id}</strong>
+        </div>
+        <div>
           <small>Last known location</small>
           <strong>
             <MapPin size={15} /> Shelf {item.shelf}

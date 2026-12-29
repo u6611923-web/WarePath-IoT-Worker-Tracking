@@ -4,6 +4,8 @@ import {
   items,
   shelves,
   startPosition,
+  blockedCells,
+  layout,
 } from "../data/warehouse";
 
 import { dijkstra } from "../algorithms/dijkstra";
@@ -24,10 +26,8 @@ export function statusFor(quantity: number): WarehouseItem["status"] {
 export function accessCell(shelfId: string): Point | null {
   const shelf = shelves.find((s) => s.id === shelfId);
   if (!shelf) return null;
-  return { x: shelf.id.startsWith("A") ? shelf.x + 1 : shelf.x - 1, y: shelf.y };
+  return shelf.access ?? { x: shelf.id.startsWith("A") ? shelf.x + 1 : shelf.x - 1, y: shelf.y };
 }
-
-const blockedCells = shelves.map((shelf) => ({ x: shelf.x, y: shelf.y }));
 
 // Shortest walk between two grid cells, avoiding shelves. Empty if unreachable.
 export function gridPath(from: Point, to: Point): Point[] {
@@ -64,7 +64,7 @@ export function isValidCell({ x, y }: Point): boolean {
   return (
     Number.isInteger(x) && Number.isInteger(y)
     && x >= 0 && y >= 0 && x < gridWidth && y < gridHeight
-    && !shelves.some((shelf) => shelf.x === x && shelf.y === y)
+    && (layout ? layout[y][x] <= -2 : !shelves.some((shelf) => shelf.x === x && shelf.y === y))
   );
 }
 
@@ -83,7 +83,7 @@ export function updateWorkerLocation(point: Point): "moved" | "same" | "invalid"
 export function setInventory(rows: WarehouseItem[]) {
   for (const row of rows) {
     const item = getItem(row.id);
-    if (item) Object.assign(item, row);
+    if (item) Object.assign(item, row, { name: layout ? item.name : row.name });
   }
 }
 
@@ -162,16 +162,7 @@ export function calculateRoute(itemId: string) {
 
   if (!destination) return null;
 
-  const blocked = shelves.map((s) => ({
-    x: s.x,
-    y: s.y,
-  }));
-
-  const path = dijkstra(
-    workerPosition,
-    destination,
-    blocked
-  );
+  const path = gridPath(workerPosition, destination);
 
   if (path.length === 0) return null;
 

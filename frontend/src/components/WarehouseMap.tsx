@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { Point, Shelf } from "../types";
 import type { WorkerMode } from "../services/api";
 
@@ -8,6 +9,7 @@ export interface MapStop {
 }
 
 interface Props {
+  layout: number[][] | null;
   shelves: Shelf[];
   stops?: MapStop[];
   selectedShelf: string | null;
@@ -16,7 +18,45 @@ interface Props {
   workerMode: WorkerMode;
 }
 
+const cellColors = ["#64748b", "#60a5fa", "#22c55e", "#f1f5f9", "#e2e8f0", "#cbd5e1"];
+
+function WepaMap({ layout, shelves, stops = [], selectedShelf, path, workerPosition }: Props & { layout: number[][] }) {
+  const shapes = useMemo(() => {
+    const byCode = cellColors.map(() => [] as string[]);
+    layout.forEach((row, y) => row.forEach((code, x) => byCode[code + 5].push(`M${x},${y}h1v1h-1z`)));
+    return byCode.map((commands) => commands.join(""));
+  }, [layout]);
+  const active = shelves.find((shelf) => shelf.id === selectedShelf);
+  return (
+    <div className="map-container">
+      <div className="section-heading"><h2>WEPA Warehouse Map</h2></div>
+      <p>Published warehouse layout and starting pallet counts. Pickup bays are assigned for the simulation.</p>
+      <svg className="warehouse-map" viewBox={`0 0 ${layout[0].length} ${layout.length}`}
+        role="img" aria-label="WEPA warehouse floor plan with the worker and selected route">
+        {shapes.map((shape, i) => <path key={i} d={shape} fill={cellColors[i]} />)}
+        {active && <circle cx={active.x + 0.5} cy={active.y + 0.5} r="1.3" fill="#f36532" />}
+        {stops.map((stop) => {
+          const shelf = shelves.find(({ id }) => id === stop.shelf);
+          return shelf && <circle key={stop.order} cx={shelf.x + 0.5} cy={shelf.y + 0.5} r="0.9"
+            fill={stop.done ? "#16a34a" : "#f36532"} />;
+        })}
+        <polyline points={path.map(({ x, y }) => `${x + 0.5},${y + 0.5}`).join(" ")}
+          fill="none" stroke="#15803d" strokeWidth="0.65" strokeLinejoin="round" />
+        {workerPosition && <circle cx={workerPosition.x + 0.5} cy={workerPosition.y + 0.5}
+          r="1" fill="#2563eb" stroke="white" strokeWidth="0.25" />}
+      </svg>
+      <div className="map-legend">
+        <span><i className="legend-dot shelf-dot" /> Storage</span>
+        <span><i className="legend-dot selected-dot" /> Assigned pickup bay</span>
+        <span><i className="legend-dot worker-dot" /> Worker</span>
+        <span><i className="legend-dot route-dot" /> Route</span>
+      </div>
+    </div>
+  );
+}
+
 export default function WarehouseMap({
+  layout,
   shelves,
   stops = [],
   selectedShelf,
@@ -24,6 +64,7 @@ export default function WarehouseMap({
   workerPosition,
   workerMode,
 }: Props) {
+  if (layout) return <WepaMap {...{ layout, shelves, stops, selectedShelf, path, workerPosition, workerMode }} />;
   const cellSize = 70;
 
   const center = (p: Point) => ({
