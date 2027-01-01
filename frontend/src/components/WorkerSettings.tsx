@@ -183,9 +183,9 @@ export default function WorkerSettings({
               <textarea
                 value={prefs.skuOverrides}
                 onChange={(e) => update("skuOverrides", e.target.value)}
-                placeholder={'{"001": 10, "A1": 8}'}
+                placeholder={'{"WEPA-1": 10, "A1": 8}'}
               />
-              <small>Example {"{\"001\": 10, \"A1\": 8}"}</small>
+              <small>Example {"{\"WEPA-1\": 10, \"A1\": 8}"}</small>
             </label>
 
             <Toggle

@@ -1,3 +1,4 @@
+import { isLowStock, type WorkerPreferences } from "../utils/workerPreferences";
 ﻿import { useState } from "react";
 import type { LiveEvent, WarehouseItem } from "../types";
 
@@ -57,13 +58,13 @@ export function PickLists({ inventory, pickList, canRoute, onAdd, onRemove, onRo
   );
 }
 
-export function Alerts({ inventory, threshold }: { inventory: WarehouseItem[]; threshold: number }) {
-  const alerts = inventory.filter((item) => item.quantity <= threshold).sort((a, b) => a.quantity - b.quantity);
+export function Alerts({ inventory, prefs }: { inventory: WarehouseItem[]; prefs: WorkerPreferences }) {
+  const alerts = inventory.filter((item) => isLowStock(prefs, item)).sort((a, b) => a.quantity - b.quantity);
   return (
     <section className="workspace-panel" aria-labelledby="stock-alerts-heading">
       <h2 id="stock-alerts-heading">Stock alerts <span className="workspace-count">{alerts.length}</span></h2>
-      <p className="workspace-note">Low-stock threshold: {threshold} units. Change it in Settings.</p>
-      {alerts.length === 0 ? <p className="workspace-note">No items are at or below the threshold.</p> : (
+      <p className="workspace-note">Default low-stock threshold: {prefs.lowStock} units. Change it in Settings.</p>
+      {alerts.length === 0 ? <p className="workspace-note">No low-stock items.</p> : (
         <ul className="workspace-rows">
           {alerts.map((item) => (
             <li key={item.id}>
@@ -121,31 +122,3 @@ export function Analytics({ inventory, events }: { inventory: WarehouseItem[]; e
   );
 }
 
-export function Settings({ threshold, onSave }: { threshold: number; onSave: (value: number) => boolean }) {
-  const [draft, setDraft] = useState(String(threshold));
-  const [saveMessage, setSaveMessage] = useState("");
-  const value = Number(draft);
-  const valid = draft.trim() !== "" && Number.isSafeInteger(value) && value >= 0;
-
-  return (
-    <section className="workspace-panel">
-      <h2>Alert preferences</h2>
-      <p className="workspace-note">This preference is saved in this browser.</p>
-      <form className="workspace-form" onSubmit={(event) => {
-        event.preventDefault();
-        if (!valid) return;
-        setSaveMessage(onSave(value) ? "Preference saved." : "Preference applied for this visit. Browser storage is unavailable.");
-      }}>
-        <label>
-          Low-stock threshold (units)
-          <input type="number" min="0" step="1" value={draft} required onChange={(event) => {
-            setDraft(event.target.value);
-            setSaveMessage("");
-          }} />
-        </label>
-        <button type="submit" className="primary-button" disabled={!valid}>Save preference</button>
-      </form>
-      {saveMessage && <p className="workspace-note" role="status">{saveMessage}</p>}
-    </section>
-  );
-}

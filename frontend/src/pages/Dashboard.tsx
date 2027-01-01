@@ -17,7 +17,8 @@ import type { WorkspaceView } from "../components/Sidebar";
 import WarehouseMap from "../components/WarehouseMap";
 import ItemList from "../components/ItemList";
 import LiveEvents from "../components/LiveEvents";
-import { Alerts, Analytics, PickLists, Settings } from "../components/WorkspaceViews";
+import { Alerts, Analytics, PickLists } from "../components/WorkspaceViews";
+import { isLowStock, readWorkerPreferences } from "../utils/workerPreferences";
 import ItemDetail from "../components/ItemDetail";
 import InventoryImport from "../components/InventoryImport";
 import type { Account } from "../services/api";
@@ -46,7 +47,6 @@ function samePosition(first: Point | null, second: Point | null) {
 }
 
 const PICK_LIST_KEY = "warepath.pick-list";
-const THRESHOLD_KEY = "warepath.alert-threshold";
 
 function readPreference(key: string): unknown {
   try {
@@ -78,10 +78,13 @@ export default function Dashboard({ account, onSignOut, onAdministration }: {
       ? [...new Set(saved.filter((id): id is string => typeof id === "string"))]
       : [];
   });
-  const [threshold, setThreshold] = useState(() => {
-    const saved = readPreference(THRESHOLD_KEY);
-    return typeof saved === "number" && Number.isSafeInteger(saved) && saved >= 0 ? saved : 5;
-  });
+  const [prefs, setPrefs] = useState(readWorkerPreferences);
+
+  useEffect(() => {
+    const reload = () => setPrefs(readWorkerPreferences());
+    window.addEventListener("warepath:worker-preferences", reload);
+    return () => window.removeEventListener("warepath:worker-preferences", reload);
+  }, []);
 
   useEffect(() => {
     savePreference(PICK_LIST_KEY, pickList);
@@ -429,7 +432,7 @@ export default function Dashboard({ account, onSignOut, onAdministration }: {
     },
     {
       label: "Low Stock",
-      value: stats.lowStock,
+      value: inventory.filter((item) => isLowStock(prefs, item)).length,
       icon: AlertTriangle,
       color: "yellow",
     },
@@ -617,13 +620,7 @@ export default function Dashboard({ account, onSignOut, onAdministration }: {
       connected={connected}
     />
 
-    <Settings
-      threshold={threshold}
-      onSave={(value) => {
-        setThreshold(value);
-        return savePreference(THRESHOLD_KEY, value);
-      }}
-    />
+    
   </>
 ) : loading ? (
           <div className="loading-panel">
@@ -664,10 +661,7 @@ export default function Dashboard({ account, onSignOut, onAdministration }: {
           </>
 
         ) : view === "Alerts" ? (
-          <Alerts
-            inventory={inventory}
-            threshold={threshold}
-          />
+          <Alerts inventory={inventory} prefs={prefs} />
 
         ) : view === "Analytics" ? (
           <Analytics
