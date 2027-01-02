@@ -141,8 +141,8 @@ export default function WorkerSettings({
     <section className="ws-root">
       <header className="ws-header">
         <div>
-          <span className="ws-eyebrow">WORKER WORKSPACE</span>
-          <h2>Worker Settings</h2>
+          <span className="ws-eyebrow">Your account</span>
+          <h2>Preferences</h2>
           <p>Manage your picking and tracking preferences.</p>
         </div>
         

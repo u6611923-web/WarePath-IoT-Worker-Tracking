@@ -22,6 +22,7 @@ export interface Administration {
     id: number;
     name: string;
     email: string;
+    phone: string;
     trackerId: string | null;
     signedIn: boolean;
     lastLocationAt: string | null;
@@ -217,6 +218,46 @@ export const api = {
     });
   },
 
+  addWorker(name: string, email: string, password: string, phone: string) {
+    return request<Administration>("/auth/admin/workers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, password, phone }),
+    });
+  },
+
+  updateWorker(id: number, name: string, email: string, phone: string) {
+    return request<Administration>(`/auth/admin/workers/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, phone }),
+    });
+  },
+
+  removeWorker(id: number) {
+    return request<Administration>(`/auth/admin/workers/${id}/remove`, { method: "POST" });
+  },
+
+  profile() {
+    return request<Profile>("/auth/profile");
+  },
+
+  savePhone(phone: string) {
+    return request<Profile>("/auth/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone }),
+    });
+  },
+
+  changePassword(current: string, next: string) {
+    return request<{ ok: boolean }>("/auth/password", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current, next }),
+    });
+  },
+
   previewInventoryImport(rows: unknown[][]) {
     return request<InventoryImportPreview>("/inventory/import/preview", {
       method: "POST",
@@ -326,4 +367,8 @@ function accountRequest(endpoint: string, method: "POST", body: object) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export interface Profile extends Account {
+  phone: string;
 }

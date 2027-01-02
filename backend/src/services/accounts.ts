@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import type { Point } from "../types";
 
 export type Account = { id: number; name: string; email: string; role: "admin" | "worker" };
-type AccountRecord = Account & { password_hash: string };
+type AccountRecord = Account & { password_hash: string; active: number };
 export const SESSION_MS = 8 * 60 * 60 * 1000;
 
 const databasePath = process.env.WAREPATH_ACCOUNTS_DB || resolve(__dirname, "../../.warepath/accounts.sqlite");
@@ -32,6 +32,14 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS activity_by_tracker ON tracker_activity(tracker_id, id);
 `);
+
+if (!db.prepare("SELECT 1 FROM pragma_table_info('accounts') WHERE name='active'").get()) {
+  db.exec("ALTER TABLE accounts ADD COLUMN active INTEGER NOT NULL DEFAULT 1");
+}
+
+if (!db.prepare("SELECT 1 FROM pragma_table_info('accounts') WHERE name='phone'").get()) {
+  db.exec("ALTER TABLE accounts ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+}
 
 const deriveKey = promisify(scrypt) as (
   password: string, salt: Buffer, length: number, options: { N: number; r: number; p: number; maxmem: number },
@@ -71,7 +79,7 @@ export async function authenticate(email: string, password: string): Promise<Acc
   const [saltHex, keyHex] = (account?.password_hash ?? `${"0".repeat(32)}:${"0".repeat(128)}`).split(":");
   const derived = await hashPassword(password, Buffer.from(saltHex, "hex"));
   const matches = timingSafeEqual(derived, Buffer.from(keyHex, "hex"));
-  return account && matches ? publicAccount(account) : null;
+  return account && account.active && matches ? publicAccount(account) : null;
 }
 
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -91,7 +99,7 @@ export function getSession(token: string | undefined): Account | null {
   if (!token) return null;
   const account = db.prepare(`
     SELECT a.id, a.name, a.email, a.role FROM sessions s JOIN accounts a ON a.id=s.account_id
-    WHERE s.token_hash=? AND s.expires_at>?
+    WHERE s.token_hash=? AND s.expires_at>? AND a.active=1
   `).get(tokenHash(token), Date.now()) as Account | undefined;
   return account ? publicAccount(account) : null;
 }
@@ -102,10 +110,10 @@ export function revokeSession(token: string | undefined) {
 
 export function workersAndActivity() {
   const workers = db.prepare(`
-    SELECT a.id, a.name, a.email, a.tracker_id AS trackerId,
+    SELECT a.id, a.name, a.email, a.tracker_id AS trackerId, a.phone,
       EXISTS(SELECT 1 FROM sessions s WHERE s.account_id=a.id AND s.expires_at>?) AS signedIn,
       (SELECT MAX(t.reported_at) FROM tracker_activity t WHERE t.account_id=a.id) AS lastLocationAt
-    FROM accounts a WHERE a.role='worker' ORDER BY signedIn DESC, a.name COLLATE NOCASE
+    FROM accounts a WHERE a.role='worker' AND a.active=1 ORDER BY signedIn DESC, a.name COLLATE NOCASE
   `).all(Date.now()).map((worker) => ({ ...worker, signedIn: Boolean(worker.signedIn) }));
   const activity = db.prepare(`
     SELECT t.id, a.name AS workerName, t.tracker_id AS trackerId, t.x, t.y, t.reported_at AS reportedAt
@@ -118,7 +126,7 @@ export function assignTracker(id: number, trackerId: string | null) {
   if (trackerId && db.prepare("SELECT 1 FROM accounts WHERE tracker_id=? AND id<>?").get(trackerId, id)) {
     return "That tracker is already assigned.";
   }
-  const result = db.prepare("UPDATE accounts SET tracker_id=? WHERE id=? AND role='worker'").run(trackerId, id);
+  const result = db.prepare("UPDATE accounts SET tracker_id=? WHERE id=? AND role='worker' AND active=1").run(trackerId, id);
   return result.changes === 0 ? "Worker account not found." : null;
 }
 
@@ -130,4 +138,42 @@ export function recordTrackerLocation(trackerId: string, point: Point) {
   if (last && last.account_id === accountId && last.x === point.x && last.y === point.y) return;
   db.prepare("INSERT INTO tracker_activity(account_id,tracker_id,x,y,reported_at) VALUES(?,?,?,?,?)")
     .run(accountId, trackerId, point.x, point.y, new Date().toISOString());
+}
+
+export function updateWorker(id: number, name: string, email: string) {
+  name = name.trim();
+  email = normalizedEmail(email);
+  if (!name || name.length > 100 || email.length > 254 || !email.includes("@")) return "Enter a name and a valid email address.";
+  if (db.prepare("SELECT 1 FROM accounts WHERE email=? AND id<>?").get(email, id)) return "That email already has an account.";
+  const result = db.prepare("UPDATE accounts SET name=?, email=? WHERE id=? AND role='worker' AND active=1").run(name, email, id);
+  return result.changes ? null : "Worker account not found.";
+}
+
+export function removeWorker(id: number) {
+  const result = db.prepare("UPDATE accounts SET active=0, tracker_id=NULL WHERE id=? AND role='worker' AND active=1").run(id);
+  if (!result.changes) return "Worker account not found.";
+  db.prepare("DELETE FROM sessions WHERE account_id=?").run(id);
+  return null;
+}
+
+export function setPhone(id: number, phone: string) {
+  db.prepare("UPDATE accounts SET phone=? WHERE id=? AND role='worker'").run(phone, id);
+}
+
+export function getProfile(id: number) {
+  return db.prepare("SELECT id, name, email, role, phone FROM accounts WHERE id=?").get(id);
+}
+
+export function setMyPhone(id: number, phone: string) {
+  db.prepare("UPDATE accounts SET phone=? WHERE id=?").run(phone, id);
+}
+
+export async function changePassword(id: number, email: string, current: string, next: string, token: string) {
+  if (next.length < 12 || next.length > 128) return "Use a new password of 12 to 128 characters.";
+  if (!(await authenticate(email, current))) return "Current password is incorrect.";
+  const salt = randomBytes(16);
+  const key = await hashPassword(next, salt);
+  db.prepare("UPDATE accounts SET password_hash=? WHERE id=?").run(`${salt.toString("hex")}:${key.toString("hex")}`, id);
+  db.prepare("DELETE FROM sessions WHERE account_id=? AND token_hash<>?").run(id, tokenHash(token));
+  return null;
 }

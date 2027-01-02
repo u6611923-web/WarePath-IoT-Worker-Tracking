@@ -1,0 +1,6 @@
+html[data-theme="dark"] { filter: invert(0.9) hue-rotate(180deg); background: #fff; min-height: 100%; }
+html[data-theme="dark"] aside, html[data-theme="dark"] img { filter: invert(1) hue-rotate(180deg); }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] { filter: invert(0.9) hue-rotate(180deg); background: #fff; min-height: 100%; }
+  html[data-theme="system"] aside, html[data-theme="system"] img { filter: invert(1) hue-rotate(180deg); }
+}

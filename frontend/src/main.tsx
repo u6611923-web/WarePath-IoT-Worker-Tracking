@@ -8,3 +8,6 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+
+import "./theme.css";
+document.documentElement.dataset.theme = localStorage.getItem("warepath.theme") ?? "light";

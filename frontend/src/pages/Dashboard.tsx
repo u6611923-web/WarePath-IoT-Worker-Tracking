@@ -1,3 +1,4 @@
+import Profile from "../components/Profile";
 import { useState, useEffect, useRef } from "react";
 
 import {
@@ -11,7 +12,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import WorkerSettings from "../components/WorkerSettings";
 import Sidebar from "../components/Sidebar";
 import type { WorkspaceView } from "../components/Sidebar";
 import WarehouseMap from "../components/WarehouseMap";
@@ -101,7 +101,7 @@ export default function Dashboard({ account, onSignOut, onAdministration }: {
 
   const [workerPosition, setWorkerPosition] =
     useState<Point | null>(null);
-  const [workerData, setWorkerData] = useState<Worker | null>(null);
+  const [, setWorkerData] = useState<Worker | null>(null);
   const [workerMode, setWorkerMode] = useState<WorkerMode>("simulation");
 
   const [events, setEvents] = useState<LiveEvent[]>([]);
@@ -610,15 +610,7 @@ export default function Dashboard({ account, onSignOut, onAdministration }: {
 
 {view === "Settings" ? (
   <>
-    <WorkerSettings
-      worker={
-        workerData
-          ? { ...workerData, position: workerPosition }
-          : null
-      }
-      lists={pickLists}
-      connected={connected}
-    />
+    <><Profile /></>
 
     
   </>

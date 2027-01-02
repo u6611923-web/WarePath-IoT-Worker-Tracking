@@ -1,7 +1,8 @@
+import { getProfile, setMyPhone, changePassword } from "../services/accounts";
 import { Router, type Request, type Response } from "express";
 import {
   assignTracker, authenticate, createAccount, createSession, getSession,
-  revokeSession, SESSION_MS, sessionToken, workersAndActivity,
+  revokeSession, SESSION_MS, sessionToken, workersAndActivity, updateWorker, removeWorker, setPhone,
 } from "../services/accounts";
 
 export const accountFor = (request: Request) => getSession(sessionToken(request.headers.cookie));
@@ -85,6 +86,77 @@ export function accountRoutes(frontendOrigin: string, onRevoked: (token: string)
     const error = assignTracker(id, trackerId);
     if (error) response.status(409).json({ error });
     else response.json(workersAndActivity());
+  });
+  router.post("/admin/workers", adminOnly, async (request, response) => {
+    const { name, email, password } = request.body ?? {};
+    if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string") {
+      response.status(400).json({ error: "Enter a name, email and password." });
+      return;
+    }
+    const phone = String(request.body?.phone ?? "").trim();
+    if (!/^[0-9+() -]{0,20}$/.test(phone)) {
+      response.status(400).json({ error: "Enter a valid phone number." });
+      return;
+    }
+    try {
+      const account = await createAccount(name, email, password, "worker");
+      setPhone(account.id, phone);
+      response.status(201).json(workersAndActivity());
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : "Could not add the worker." });
+    }
+  });
+  router.put("/admin/workers/:id", adminOnly, (request, response) => {
+    const { name, email } = request.body ?? {};
+    if (typeof name !== "string" || typeof email !== "string") {
+      response.status(400).json({ error: "Enter a name and email." });
+      return;
+    }
+    const phone = String(request.body?.phone ?? "").trim();
+    if (!/^[0-9+() -]{0,20}$/.test(phone)) {
+      response.status(400).json({ error: "Enter a valid phone number." });
+      return;
+    }
+    const id = Number(request.params.id);
+    const error = updateWorker(id, name, email);
+    if (error) {
+      response.status(400).json({ error });
+      return;
+    }
+    setPhone(id, phone);
+    response.json(workersAndActivity());
+  });
+  router.post("/admin/workers/:id/remove", adminOnly, (request, response) => {
+    const error = removeWorker(Number(request.params.id));
+    if (error) response.status(404).json({ error });
+    else response.json(workersAndActivity());
+  });
+  router.get("/profile", (request, response) => {
+    const account = accountFor(request);
+    if (!account) response.status(401).json({ error: "Please sign in." });
+    else response.json(getProfile(account.id));
+  });
+  router.put("/profile", (request, response) => {
+    const account = accountFor(request);
+    const phone = String(request.body?.phone ?? "").trim();
+    if (!account) response.status(401).json({ error: "Please sign in." });
+    else if (!/^[0-9+() -]{0,20}$/.test(phone)) response.status(400).json({ error: "Enter a valid phone number." });
+    else {
+      setMyPhone(account.id, phone);
+      response.json(getProfile(account.id));
+    }
+  });
+  router.put("/password", async (request, response) => {
+    const account = accountFor(request);
+    if (!account) {
+      response.status(401).json({ error: "Please sign in." });
+      return;
+    }
+    const { current, next } = request.body ?? {};
+    const error = await changePassword(account.id, account.email, String(current ?? ""), String(next ?? ""),
+      sessionToken(request.headers.cookie)!);
+    if (error) response.status(400).json({ error });
+    else response.json({ ok: true });
   });
   return router;
 }
